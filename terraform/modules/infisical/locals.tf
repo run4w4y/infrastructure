@@ -33,6 +33,31 @@ locals {
     }
 
     (local.terraform_path) = {
+      ACME_EMAIL = {
+        value       = local.placeholder_value
+        description = "Contact email for automated ACME certificate issuance."
+        kind        = "user-placeholder"
+      }
+      BACKUP_GDRIVE_CLIENT_ID = {
+        value       = local.placeholder_value
+        description = "Google Cloud OAuth Desktop client ID used by rclone for Google Drive backups."
+        kind        = "user-placeholder"
+      }
+      BACKUP_GDRIVE_CLIENT_SECRET = {
+        value       = local.placeholder_value
+        description = "Google Cloud OAuth Desktop client secret used by rclone for Google Drive backups."
+        kind        = "user-placeholder"
+      }
+      BACKUP_GDRIVE_TOKEN = {
+        value       = local.placeholder_value
+        description = "Long-lived rclone OAuth token JSON for Google Drive backups (generated via rclone authorize)."
+        kind        = "user-placeholder"
+      }
+      GHCR_PULL_TOKEN = {
+        value       = local.placeholder_value
+        description = "Optional GitHub PAT with read:packages for pulling private GHCR images from Nomad."
+        kind        = "user-placeholder"
+      }
       CF_ACCOUNT_ID = {
         value       = local.placeholder_value
         description = "Cloudflare account ID."
@@ -40,7 +65,7 @@ locals {
       }
       CF_API_TOKEN = {
         value       = local.placeholder_value
-        description = "Cloudflare API token with zone, DNS, tunnel, and Pages permissions."
+        description = "Cloudflare API token with zone, DNS, tunnel, Pages, and account-token issuance permissions."
         kind        = "user-placeholder"
       }
       CONSUL_HTTP_TOKEN = {
@@ -63,6 +88,11 @@ locals {
         description = "Nomad bootstrap/admin ACL token."
         kind        = "user-placeholder"
       }
+      SERVER_IP_ADDRESS = {
+        value       = format("$${%s.SERVER_IP_ADDRESS}", var.environment_slug)
+        description = "Server IP address derived from the root SERVER_IP_ADDRESS secret."
+        kind        = "derived-reference"
+      }
       PB_API_KEY = {
         value       = local.placeholder_value
         description = "Porkbun API key."
@@ -76,6 +106,26 @@ locals {
       VAULT_TOKEN = {
         value       = local.placeholder_value
         description = "Vault root/admin token."
+        kind        = "user-placeholder"
+      }
+      XRAY_REALITY_PRIVATE_KEY = {
+        value       = local.placeholder_value
+        description = "X25519 private key for Xray VLESS-REALITY inbound (generated via xray x25519)."
+        kind        = "user-placeholder"
+      }
+      XRAY_REALITY_PUBLIC_KEY = {
+        value       = local.placeholder_value
+        description = "X25519 public key (Password) for Xray VLESS-REALITY clients (generated via xray x25519)."
+        kind        = "user-placeholder"
+      }
+      XRAY_REALITY_MLDSA65_SEED = {
+        value       = local.placeholder_value
+        description = "ML-DSA-65 private seed for Xray REALITY post-quantum certificate signing (generated via xray mldsa65)."
+        kind        = "user-placeholder"
+      }
+      XRAY_REALITY_MLDSA65_VERIFY = {
+        value       = local.placeholder_value
+        description = "ML-DSA-65 public verify key for Xray REALITY clients (generated via xray mldsa65)."
         kind        = "user-placeholder"
       }
     }

@@ -24,7 +24,8 @@ job "postgres" {
       vault {}
 
       config {
-        image = "postgres:17.5-alpine"
+        image      = "${image}"
+        force_pull = false
 
         args = [
           "-c", "max_connections=${max_connections}"

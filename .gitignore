@@ -4,13 +4,14 @@
 **/terraform.tfstate.backup
 **/.terraform/
 **/.terragrunt-cache/
-/.audit/
+/terraform/modules/**/.terraform.lock.hcl
 /backups/
+/.audit/
+__pycache__/
 /.playwright-mcp/
 /scripts/
 /qualification/
 /pki/
-__pycache__/
 *.tftest.hcl
 *.tftest.json
 *.tfmock.hcl

@@ -8,61 +8,28 @@ data "vault_kv_secret_v2" "root_credentials" {
   name  = "nats/root-credentials"
 }
 
-locals {
-  clients = {
-    cv_registry = {
-      secret_path = "cv-registry/nats-credentials"
-      username    = "cv-registry"
-      permissions = {
-        publish   = ["registry.events.>"]
-        subscribe = ["_INBOX.>"]
-      }
-    }
-    cv_listing_checker = {
-      secret_path = "cv-listing-checker/nats-credentials"
-      username    = "cv-listing-checker"
-      permissions = {
-        publish   = ["registry.events.>"]
-        subscribe = ["_INBOX.>"]
-      }
-    }
-    cv_pdf_worker = {
-      secret_path = "cv-pdf-worker/nats-credentials"
-      username    = "cv-pdf-worker"
-      permissions = {
-        publish = [
-          "registry.events.>",
-          "$JS.API.CONSUMER.INFO.REGISTRY_EVENTS.registry-pdf-worker",
-          "$JS.API.CONSUMER.MSG.NEXT.REGISTRY_EVENTS.registry-pdf-worker",
-          "$JS.ACK.REGISTRY_EVENTS.registry-pdf-worker.>",
-        ]
-        subscribe = ["_INBOX.>"]
-      }
-    }
-    cv_cache_invalidator = {
-      secret_path = "cv-cache-invalidator/nats-credentials"
-      username    = "cv-cache-invalidator"
-      permissions = {
-        publish = [
-          "$JS.API.CONSUMER.INFO.REGISTRY_EVENTS.registry-cache-invalidator",
-          "$JS.API.CONSUMER.MSG.NEXT.REGISTRY_EVENTS.registry-cache-invalidator",
-          "$JS.ACK.REGISTRY_EVENTS.registry-cache-invalidator.>",
-        ]
-        subscribe = ["_INBOX.>"]
-      }
-    }
-  }
+variable "clients" {
+  description = "NATS client identities and their publish and subscribe permissions."
+  type = map(object({
+    secret_path = string
+    username    = string
+    permissions = object({
+      publish   = list(string)
+      subscribe = list(string)
+    })
+  }))
+  default = {}
 }
 
 resource "random_password" "client" {
-  for_each = local.clients
+  for_each = var.clients
 
   length  = 32
   special = false
 }
 
 resource "vault_kv_secret_v2" "client" {
-  for_each = local.clients
+  for_each = var.clients
 
   mount = "secret"
   name  = each.value.secret_path
@@ -88,7 +55,7 @@ resource "vault_kv_secret_v2" "server_authorization" {
           }
         ],
         [
-          for key, client in local.clients : {
+          for key, client in var.clients : {
             user        = client.username
             password    = random_password.client[key].bcrypt_hash
             permissions = client.permissions

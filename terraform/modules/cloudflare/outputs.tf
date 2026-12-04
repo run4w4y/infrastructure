@@ -59,3 +59,16 @@ output "pages_domains" {
     }
   }
 }
+
+output "dns_only_hostnames" {
+  description = "Map of direct DNS hostnames to their Cloudflare record IDs."
+  value = {
+    for hostname, record in cloudflare_dns_record.dns_only :
+    hostname => record.id
+  }
+}
+
+output "hysteria_acme_token_id" {
+  description = "ID of the Terraform-issued Cloudflare account token used for Hysteria ACME DNS-01 challenges."
+  value       = try(cloudflare_account_token.hysteria_acme[0].id, null)
+}

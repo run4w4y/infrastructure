@@ -72,95 +72,32 @@ resource "postgresql_grant" "cv_registry_schema" {
   privileges  = ["USAGE", "CREATE"]
 }
 
-# The periodic checker can read and mutate registry rows but cannot create
-# schema objects, delete data, or administer another role.
+# Read-only PostgreSQL backup role using the built-in pg_read_all_data role
+# (covers SELECT on all tables/views/sequences and USAGE on all schemas) plus
+# explicit database CONNECT grants, avoiding superuser credentials in backups.
 
-resource "postgresql_role" "cv_listing_checker" {
-  name            = "cv_listing_checker"
+resource "postgresql_role" "backup" {
+  name            = "backup"
   login           = true
-  password        = random_password.cv_listing_checker_postgres.result
+  password        = random_password.backup_postgres.result
   superuser       = false
   create_database = false
   create_role     = false
   inherit         = true
   replication     = false
+  roles           = ["pg_read_all_data"]
 }
 
-resource "postgresql_grant" "cv_listing_checker_connect" {
-  database    = postgresql_database.cv_registry.name
-  role        = postgresql_role.cv_listing_checker.name
+resource "postgresql_grant" "backup_ente_connect" {
+  database    = postgresql_database.ente.name
+  role        = postgresql_role.backup.name
   object_type = "database"
   privileges  = ["CONNECT"]
 }
 
-resource "postgresql_grant" "cv_listing_checker_schema" {
+resource "postgresql_grant" "backup_cv_registry_connect" {
   database    = postgresql_database.cv_registry.name
-  schema      = "public"
-  role        = postgresql_role.cv_listing_checker.name
-  object_type = "schema"
-  privileges  = ["USAGE"]
-}
-
-resource "postgresql_grant" "cv_listing_checker_tables" {
-  database    = postgresql_database.cv_registry.name
-  schema      = "public"
-  role        = postgresql_role.cv_listing_checker.name
-  object_type = "table"
-  privileges  = ["SELECT", "INSERT", "UPDATE"]
-}
-
-resource "postgresql_default_privileges" "cv_listing_checker_tables" {
-  database    = postgresql_database.cv_registry.name
-  owner       = postgresql_role.cv_registry.name
-  role        = postgresql_role.cv_listing_checker.name
-  schema      = "public"
-  object_type = "table"
-  privileges  = ["SELECT", "INSERT", "UPDATE"]
-}
-
-# The PDF worker reads publication state and owns generated-artifact state. It
-# can mutate registry rows but cannot create schema objects, delete data, or
-# administer another role.
-
-resource "postgresql_role" "cv_pdf_worker" {
-  name            = "cv_pdf_worker"
-  login           = true
-  password        = random_password.cv_pdf_worker_postgres.result
-  superuser       = false
-  create_database = false
-  create_role     = false
-  inherit         = true
-  replication     = false
-}
-
-resource "postgresql_grant" "cv_pdf_worker_connect" {
-  database    = postgresql_database.cv_registry.name
-  role        = postgresql_role.cv_pdf_worker.name
+  role        = postgresql_role.backup.name
   object_type = "database"
   privileges  = ["CONNECT"]
-}
-
-resource "postgresql_grant" "cv_pdf_worker_schema" {
-  database    = postgresql_database.cv_registry.name
-  schema      = "public"
-  role        = postgresql_role.cv_pdf_worker.name
-  object_type = "schema"
-  privileges  = ["USAGE"]
-}
-
-resource "postgresql_grant" "cv_pdf_worker_tables" {
-  database    = postgresql_database.cv_registry.name
-  schema      = "public"
-  role        = postgresql_role.cv_pdf_worker.name
-  object_type = "table"
-  privileges  = ["SELECT", "INSERT", "UPDATE"]
-}
-
-resource "postgresql_default_privileges" "cv_pdf_worker_tables" {
-  database    = postgresql_database.cv_registry.name
-  owner       = postgresql_role.cv_registry.name
-  role        = postgresql_role.cv_pdf_worker.name
-  schema      = "public"
-  object_type = "table"
-  privileges  = ["SELECT", "INSERT", "UPDATE"]
 }

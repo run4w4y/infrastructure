@@ -5,11 +5,25 @@ job "traefik" {
   group "traefik" {
     count = ${count}
 
+    # Envoy inherits this policy. Keep retrying after the burst allowance is exhausted.
+    restart {
+      attempts = 6
+      interval = "10m"
+      delay    = "30s"
+      mode     = "delay"
+    }
+
     network {
       mode = "bridge"
 
-      port "web"        { static = ${http_port} }
-      port "websecure"  { static = ${https_port} }
+      port "web" {
+        static = ${http_port}
+        to     = ${http_port}
+      }
+      port "websecure" {
+        static = ${https_port}
+        to     = ${https_port}
+      }
       port "dashboard"  { to = ${dashboard_port} }
 
       # dns {
@@ -49,8 +63,70 @@ EOH
         TZ = "UTC"
       }
 
+      # The workload identity already grants reads under traefik/* in Vault.
+      # Keep both bearer credentials out of Consul tags and job definitions.
+      template {
+        destination = "local/dynamic/media.yml"
+        perms       = "0400"
+        change_mode = "restart"
+        data = <<EOH
+{{ with secret "secret/data/traefik/media-access" }}
+http:
+  routers:
+    media-s3:
+      # Preserve signed S3 management requests without logging URL credentials
+      # when a playback URL is accidentally sent to the S3 hostname.
+      rule: 'Host(`s3.${primary_domain}`) && (Path(`/media`) || PathPrefix(`/media/`))'
+      priority: 100
+      entryPoints: [web]
+      service: minio-api@consulcatalog
+      observability:
+        accessLogs: false
+    media:
+      rule: 'Host(`media.${primary_domain}`) && (Method(`GET`) || Method(`HEAD`)) && PathRegexp(`^/[A-Za-z0-9][A-Za-z0-9._-]*[.]mp4$`) && Query(`key`, `{{ .Data.data.playback_key }}`)'
+      priority: 100
+      entryPoints: [web]
+      service: minio-api@consulcatalog
+      middlewares: [media-prefix, media-origin, media-response]
+      observability:
+        accessLogs: false
+    media-denied:
+      rule: 'Host(`media.${primary_domain}`)'
+      priority: 1
+      entryPoints: [web]
+      service: minio-api@consulcatalog
+      middlewares: [media-denied-path, media-no-origin, media-response]
+      observability:
+        accessLogs: false
+  middlewares:
+    media-prefix:
+      addPrefix:
+        prefix: /media
+    media-origin:
+      headers:
+        customRequestHeaders:
+          Referer: '{{ .Data.data.origin_key }}'
+          Authorization: ''
+    media-denied-path:
+      replacePath:
+        path: /media/.access-denied
+    media-no-origin:
+      headers:
+        customRequestHeaders:
+          Referer: ''
+          Authorization: ''
+    media-response:
+      headers:
+        customResponseHeaders:
+          Cache-Control: 'private, no-store'
+          Referrer-Policy: 'no-referrer'
+          X-Content-Type-Options: 'nosniff'
+{{ end }}
+EOH
+      }
+
       config {
-        image = "library/traefik:3.4.0"
+        image = "docker.io/library/traefik@sha256:0f6150202bc1fed72a7bd2107460eaa510e5b8a905f3fdb5b84f2c8619c33368" # 3.7.15
         volumes = [
           "/usr/local/share/ca-certificates/cluster-control.crt:/local/cluster-ca.pem:ro",
         ]
@@ -80,7 +156,8 @@ EOH
           "--api=true",
           "--api.dashboard=true",
           "--api.insecure=false",
-          "--log.level=DEBUG",
+          # DEBUG logs print dynamic router rules and their bearer credentials.
+          "--log.level=INFO",
         ]
       }
 
@@ -99,7 +176,7 @@ EOH
 
     service {
       name = "traefik"
-      port = "${http_port}"
+      port = "web"
       tags = ["traefik", "web"]
 
       connect {
@@ -121,7 +198,7 @@ EOH
 
     service {
       name = "traefik-dashboard"
-      port = "${dashboard_port}"
+      port = "dashboard"
       tags = ["traefik", "dashboard"]
     }
   }

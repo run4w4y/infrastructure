@@ -6,21 +6,6 @@ locals {
   }
 }
 
-moved {
-  from = infisical_secret.this["/terraform:CONSUL_HTTP_ADDR"]
-  to   = infisical_secret.administrative_endpoint["CONSUL_HTTP_ADDR"]
-}
-
-moved {
-  from = infisical_secret.this["/terraform:NOMAD_ADDR"]
-  to   = infisical_secret.administrative_endpoint["NOMAD_ADDR"]
-}
-
-moved {
-  from = infisical_secret.this["/terraform:VAULT_ADDR"]
-  to   = infisical_secret.administrative_endpoint["VAULT_ADDR"]
-}
-
 resource "infisical_secret" "administrative_endpoint" {
   for_each = local.administrative_endpoints
 

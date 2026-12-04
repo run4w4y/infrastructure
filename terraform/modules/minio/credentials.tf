@@ -42,35 +42,35 @@ resource "vault_kv_secret_v2" "cv_registry_s3_secret" {
     region           = "ru-central"
     force_path_style = true
     objects_bucket   = minio_s3_bucket.cv_objects.bucket
-    facts_bucket     = minio_s3_bucket.cv_facts.bucket
+    facts_bucket     = local.cv_facts_bucket
   })
 }
 
-# Job-scoped credentials for the dedicated PDF worker identity.
-
-resource "vault_kv_secret_v2" "cv_pdf_worker_s3_secret" {
+data "vault_kv_secret_v2" "media_access" {
   mount = "secret"
-  name  = "cv-pdf-worker/minio-credentials"
+  name  = "traefik/media-access"
+}
+
+resource "vault_kv_secret_v2" "media_upload" {
+  mount = "secret"
+  name  = "media/upload-credentials"
   data_json = jsonencode({
-    access_key       = minio_iam_user.cv_pdf_worker.id
-    secret_key       = minio_iam_user.cv_pdf_worker.secret
-    endpoint         = "http://127.0.0.1:9000"
-    external_url     = "https://${var.minio_address}"
-    region           = "ru-central"
-    force_path_style = true
-    objects_bucket   = minio_s3_bucket.cv_objects.bucket
+    access_key = minio_iam_user.media_upload.id
+    secret_key = minio_iam_user.media_upload.secret
+    bucket     = minio_s3_bucket.media.bucket
+    endpoint   = "https://${var.minio_address}"
+    region     = "ru-central"
   })
 }
 
-resource "vault_kv_secret_v2" "cv_facts_publisher_s3_secret" {
+resource "vault_kv_secret_v2" "backup_minio_credentials" {
   mount = "secret"
-  name  = "cv-facts-publisher/minio-credentials"
+  name  = "backup/minio"
   data_json = jsonencode({
-    access_key       = minio_iam_user.cv_facts_publisher.id
-    secret_key       = minio_iam_user.cv_facts_publisher.secret
-    endpoint         = "https://${var.minio_address}"
-    region           = "ru-central"
-    force_path_style = true
-    bucket           = minio_s3_bucket.cv_facts.bucket
+    access_key = minio_iam_user.backup.id
+    secret_key = minio_iam_user.backup.secret
+    endpoint   = "http://127.0.0.1:9000"
+    region     = "ru-central"
+    buckets    = local.backup_buckets
   })
 }

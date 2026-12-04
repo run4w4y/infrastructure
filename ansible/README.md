@@ -57,7 +57,7 @@ consul acl token create -node-identity 'host1:dc1'
 consul acl set-agent-token agent <secret-id>
 ```
 
-To configure Consul after deployment, refer to the `/terraform/live/.../consul` directory for your specific deployment environment
+To configure Consul after deployment, refer to the `terraform/live/<env>/consul` directory for your deployment environment.
 
 ## Vault
 
@@ -87,7 +87,7 @@ vault operator unseal
 ```
 
 #### Terraform
-With Vault up and running, you should apply Terraform to set it up. Refer to `/deployment/terraform/live/dev/vault` directory for further details.
+With Vault up and running, apply Terraform from `terraform/live/<env>/vault`.
 
 ## Nomad
 
@@ -112,4 +112,21 @@ nomad acl bootstrap
 ```
 
 #### Terraform
-When you're done deploying, refer to `/deployment/terraform/live/dev/nomad` directory for Terraform set up
+Once Nomad is running, apply Terraform from `terraform/live/<env>/nomad`.
+
+## Host networking, firewall, and certificate renewal
+
+`playbooks/host.yml` manages the host-level configuration outside the core
+HashiCorp roles:
+
+- `sysctl` — kernel UDP buffers and `net.ipv4.ip_unprivileged_port_start = 443` (`/etc/sysctl.d/60-vpn-network.conf`).
+- `firewall` — unified nftables ruleset (`/etc/cluster-firewall.nft` + `cluster-firewall.service`).
+- `certificates` — daily Nomad/Vault TLS certificate renewal (`/usr/local/sbin/renew-cluster-certs` + `cluster-certificates.timer`).
+
+```bash
+infisical run \
+  --env=prod \
+  --path=/ansible \
+  -- ansible-playbook playbooks/host.yml
+```
+

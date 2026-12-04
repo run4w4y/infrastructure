@@ -1,112 +1,89 @@
-# Administer the cluster
+# Cluster access & operations
 
-## Open the administrative interfaces
+## Administrative web interfaces
 
-Use the protected public hostnames:
+Administrative UIs are exposed through Cloudflare Tunnel and protected by
+Cloudflare Access:
 
-- [Nomad](https://nomad.4w4y.run)
-- [Vault](https://vault.4w4y.run)
-- [Consul](https://consul.4w4y.run)
+- `https://nomad.<domain>`
+- `https://vault.<domain>`
+- `https://consul.<domain>`
 
-Sign in with the configured operator identity, then use the service's native
-login. Access sessions last eight hours. MFA remains optional.
+Sign in with the configured operator identity through Cloudflare Access, then
+authenticate with the service's native token. Access sessions last eight hours.
 
-Terraform manages these Access applications and their policies in the existing
-Cloudflare module. Administrative tunnel origins use verified HTTPS and enforce
-the matching application's audience. The Consul route blocks
-`/v1/agent/connect/ca/leaf` and its children.
+Terraform manages the Access applications and tunnel ingress in
+`terraform/modules/cloudflare`. Administrative tunnel origins use verified
+HTTPS against the internal cluster CA and enforce the matching Access
+application audience. The Consul tunnel route explicitly blocks
+`/v1/agent/connect/ca/leaf` and its subpaths.
 
-## Run Terraform through Access
+## Running Terraform & API clients through Access
 
-Entering the live environment loads operator credentials from Infisical's
-`/terraform` folder. The providers attach `CF-Access-Client-Id` and
-`CF-Access-Client-Secret` using `CF_ACCESS_CLIENT_ID` and
-`CF_ACCESS_CLIENT_SECRET`. Native Nomad, Consul, and Vault tokens still authorize
-the underlying API operations.
+Entering `terraform/live/interserver-run4w4y` loads operator credentials from
+Infisical's `/terraform` folder via direnv. `root.hcl` maps
+`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` into a generic
+`cluster_http_headers` map passed to the generated `nomad`, `consul`, and
+`vault` provider blocks. Native ACL tokens (`NOMAD_TOKEN`, `CONSUL_HTTP_TOKEN`,
+`VAULT_TOKEN`) still authorize all API operations.
 
 ```sh
-zsh -ilc 'cd /home/adachi/infrastructure/terraform/live/interserver-run4w4y/nomad && terragrunt plan'
-zsh -ilc 'cd /home/adachi/infrastructure/terraform/live/interserver-run4w4y/consul && terragrunt plan'
-zsh -ilc 'cd /home/adachi/infrastructure/terraform/live/interserver-run4w4y/vault && terragrunt plan'
+cd terraform/live/interserver-run4w4y/nomad && terragrunt plan
+cd terraform/live/interserver-run4w4y/consul && terragrunt plan
+cd terraform/live/interserver-run4w4y/vault && terragrunt plan
 ```
 
 `NOMAD_ADDR`, `CONSUL_HTTP_ADDR`, and `VAULT_ADDR` select the public HTTPS
-endpoints. Public TLS uses the system trust store. Infisical stores the public
-cluster CA as `CLUSTER_CA_BASE64` so dotenv can load it as one line. The live
-Nomad input decodes that value for internal HTTPS signing-key discovery in
-Consul and Vault.
+endpoints, which use the system trust store. Infisical stores the public cluster
+CA certificate as single-line `CLUSTER_CA_BASE64`; live Terraform inputs decode
+it where internal TLS verification is required (such as Nomad workload-identity
+JWKS discovery in Consul and Vault).
 
-Each CI repository has a dedicated Infisical project containing only
-`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, and its native `NOMAD_TOKEN`.
-Credentials live in the `prod` environment's root folder, `/`. Each project's
-GitHub OIDC identity has the built-in Viewer role and an exact subject:
+Direct HTTP calls (for example with `curl`) against Access-protected endpoints
+must include both the Access headers (`CF-Access-Client-Id`,
+`CF-Access-Client-Secret`) and the service's native auth header (`X-Nomad-Token`,
+`X-Consul-Token`, or `X-Vault-Token`).
 
-| Repository | OIDC subject |
-| --- | --- |
-| `infrastructure` | `repo:run4w4y/infrastructure:ref:refs/heads/main` |
-| `cv` | `repo:run4w4y/cv:environment:production` |
+## CI credentials
 
-## Use native administrative CLIs
+Each deploying repository has an isolated Infisical project populated by
+Terraform (`infisical`, `cloudflare`, `nomad`) with only its Access service
+credential and a scoped `NOMAD_TOKEN`. GitHub Actions authenticates to Infisical
+via OIDC with the Viewer role restricted to that repository's exact subject.
 
-Use the independent SSH or VPN route when a native CLI needs the private APIs.
-Configure the private HTTPS endpoint, its expected TLS server name, and the
-service's ACL token in that session. Use the cluster CA for private TLS.
+## Automated certificate renewal
 
-With those settings in place, inspect the cluster with the standard tools:
+`ansible/playbooks/host.yml` (tag `certificates`) installs
+`/usr/local/sbin/renew-cluster-certs` and a daily systemd timer
+(`cluster-certificates.timer`) on the host. The renewal service uses `flock` to
+prevent overlapping runs and renews Nomad and Vault leaf certificates from the
+Consul CA when fewer than 21 days remain (90-day lifetime). The CA private key
+stays on the server.
 
-```sh
-nomad server members
-consul members
-vault status
-```
+Before activating a renewed certificate, the script validates the keypair and
+SANs, reloads the target service, verifies the served certificate and API
+health, and retains the previous generation for rollback. Vault must keep its
+explicit `service_registration "consul"` stanza before reloading.
 
-Keep SSH and the independent VPN available during API or firewall maintenance.
-The maintained `ansible/files/cluster-mesh-guard.nft` and service unit define
-the existing public mesh-port filter. `cluster-security.yml` installs those
-assets. The `cluster-admin.nft` rules block public access to the native administrative
-API ports while allowing loopback, Nomad/Docker bridges, and the VPN interface.
-The playbook also removes the retired forwarding-only CI account and its SSH
-configuration. SSH and the independent VPN remain available for recovery.
-
-## Maintain the API certificates
-
-Run `ansible/playbooks/cluster-certificates.yml` through the normal Ansible
-environment. The playbook installs a local Ansible runtime with
-`community.crypto` pinned to `2.26.0`. It places the renewal playbook and tasks
-under `/etc/ansible/cluster-certificates/`.
-
-`cluster-certificates.timer` runs daily. The service uses `flock` to prevent
-overlapping renewals. The local playbook renews Nomad and Vault leaves when
-fewer than 21 days remain, using the existing Consul CA and a 90-day lifetime.
-The signing key remains on the server. Infisical stores the public CA as
-`CLUSTER_CA_BASE64`.
-
-The playbook checks each new certificate and key before activation. It reloads
-the service, checks the served certificate and API health, and keeps the previous
-generation for recovery. Vault must retain its explicit
-`service_registration "consul"` configuration before a reload.
-
-Inspect the timer and renewal log through SSH:
+Inspect renewal status over SSH:
 
 ```sh
 systemctl status cluster-certificates.timer
 journalctl -u cluster-certificates.service
 ```
 
-## Preserve recovery data
+## Recovery material
 
-Keep encrypted Consul and Nomad snapshots, Vault recovery material, service
-configuration, certificate keys, and application-volume backups outside Git.
-`VAULT_UNSEAL_KEY` remains in the Infisical project's root folder under the
-`interserver-run4w4y-0` environment.
+Keep encrypted Consul and Nomad snapshots, Vault unseal/recovery material,
+certificate private keys, and volume backups outside Git. `VAULT_UNSEAL_KEY` is
+stored in the Infisical project's root folder for the deployment environment.
 
-Retain the encrypted MinIO image archive with the cluster backups. The job pins
-the cached image because its former `latest` tag is unavailable. A replacement
-host may need `docker image load` from the decrypted archive before Nomad can
-start MinIO. The image archive does not contain MinIO data.
+MinIO pins an exact image digest (`minio/minio@sha256:...`). Keep an offline
+copy of that image archive alongside cluster backups in case a replacement host
+cannot pull the archived upstream digest directly.
 
-Preserve Paseo's local image archive and persistent volume as described in
-[Paseo recovery](paseo.md#restore-the-local-image).
+For automated off-site backups of Consul/Vault snapshots, PostgreSQL databases,
+and MinIO buckets, see [Cluster backups](backup.md).
 
 ## Runtime pins
 

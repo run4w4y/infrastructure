@@ -1,0 +1,190 @@
+job "ente-web" {
+  datacenters = ["dc1"]
+  type        = "service"
+
+  group "ente-web" {
+    count = ${count}
+
+    network {
+      mode = "bridge"
+
+      port "gateway" {
+        to = 3005
+      }
+%{ for app in apps ~}
+
+      port "${app.name}" {
+        to = ${app.port}
+      }
+%{ endfor ~}
+    }
+
+    service {
+      name = "ente-web"
+      task = "ente-web-gateway"
+      port = "3005"
+
+      tags = [
+        "traefik.enable=true",
+        "traefik.consulcatalog.connect=true",
+%{ for app in apps ~}
+        "traefik.http.routers.ente-web-${app.name}.rule=Host(`${app.subdomain}.${primary_domain}`)",
+        "traefik.http.routers.ente-web-${app.name}.entrypoints=web",
+        "traefik.http.routers.ente-web-${app.name}.service=ente-web",
+%{ endfor ~}
+      ]
+
+      check {
+        name     = "ente-web-gateway-http"
+        task     = "ente-web-gateway"
+        type     = "http"
+        port     = "gateway"
+        path     = "/healthz"
+        interval = "15s"
+        timeout  = "3s"
+        expose   = true
+      }
+
+      connect {
+        sidecar_service {}
+        sidecar_task {
+          resources {
+            cpu        = ${sidecar_cpu}
+            memory     = ${sidecar_memory}
+            memory_max = ${sidecar_memory_max}
+          }
+        }
+      }
+    }
+
+    task "ente-web-gateway" {
+      driver = "docker"
+
+      service {
+        name = "ente-web-gateway-health"
+        port = "gateway"
+        tags = ["traefik.enable=false"]
+
+        check {
+          name     = "ente-web-gateway-liveness"
+          type     = "http"
+          path     = "/healthz"
+          interval = "15s"
+          timeout  = "3s"
+
+          check_restart {
+            limit = 3
+            grace = "30s"
+          }
+        }
+      }
+
+      config {
+        image   = "${gateway_image}"
+        command = "nginx"
+        args    = ["-c", "/local/nginx.conf", "-g", "daemon off;"]
+      }
+
+      template {
+        destination = "local/nginx.conf"
+        change_mode = "restart"
+        data        = <<EOH
+worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+events { worker_connections 512; }
+http {
+  access_log off;
+  server_tokens off;
+  keepalive_timeout 15s;
+  client_body_temp_path /tmp/client_temp;
+  proxy_temp_path /tmp/proxy_temp;
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Host $http_host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+  proxy_buffering off;
+
+  server {
+    listen 3005 default_server;
+    server_name _;
+    location = /healthz { return 200 "ok\n"; }
+    location / { return 421; }
+  }
+%{ for app in apps ~}
+  upstream ${app.name} {
+    server 127.0.0.1:${app.port};
+    keepalive 2;
+  }
+  server {
+    listen 3005;
+    server_name ${app.subdomain}.${primary_domain};
+    location / { proxy_pass http://${app.name}; }
+  }
+%{ endfor ~}
+}
+EOH
+      }
+
+      resources {
+        cpu    = ${gateway_cpu}
+        memory = ${gateway_memory}
+      }
+    }
+%{ for app in apps ~}
+
+    task "ente-web-${app.name}" {
+      driver = "docker"
+
+      service {
+        name = "ente-web-${app.name}"
+        port = "${app.name}"
+        tags = ["traefik.enable=false"]
+
+        check {
+          name     = "ente-web-${app.name}-http"
+          type     = "http"
+          path     = "${app.health_path}"
+          interval = "15s"
+          timeout  = "3s"
+
+          check_restart {
+            limit = 3
+            grace = "30s"
+          }
+        }
+      }
+
+      config {
+        image   = "${image}"
+        command = "/usr/local/bin/serve"
+        args = [
+          "/app/${app.serve_dir}",
+          "-l", "tcp://0.0.0.0:${app.port}"
+        ]
+      }
+
+      resources {
+        cpu    = ${cpu}
+        memory = ${memory}
+      }
+    }
+%{ endfor ~}
+
+    restart {
+      attempts = 10
+      interval = "5m"
+      delay    = "25s"
+      mode     = "delay"
+    }
+  }
+
+  update {
+    max_parallel     = 1
+    min_healthy_time = "10s"
+    healthy_deadline = "5m"
+    auto_revert      = false
+    canary           = 0
+  }
+}

@@ -9,9 +9,21 @@ variable "cloudflare_account_id" {
 }
 
 variable "cloudflare_api_token" {
-  description = "Cloudflare API token with permissions for zone management, DNS records, tunnels, Pages, and Access management"
+  description = "Cloudflare API token with permissions for zone management, zone settings, DNS records, tunnels, Pages projects, and account-token issuance"
   type        = string
   sensitive   = true
+}
+
+variable "ech_enabled" {
+  description = "Whether Cloudflare Encrypted Client Hello (ECH) is enabled for the zone."
+  type        = bool
+  default     = true
+}
+
+variable "hysteria_acme_token_enabled" {
+  description = "Issue the zone-scoped Hysteria ACME token and publish it to Vault."
+  type        = bool
+  default     = false
 }
 
 variable "porkbun_api_key" {
@@ -24,12 +36,6 @@ variable "porkbun_secret_key" {
   description = "Porkbun API secret key"
   type        = string
   sensitive   = true
-}
-
-variable "vault_address" {
-  description = "Vault deployment address"
-  type        = string
-  default     = "http://127.0.0.1:8200"
 }
 
 variable "traefik_address" {
@@ -91,4 +97,25 @@ variable "pages_projects" {
     }))
   }))
   default = {}
+}
+
+variable "dns_only_records" {
+  description = "Direct DNS records that bypass the Cloudflare HTTP proxy and tunnel. Keys are hostnames relative to domain_name."
+  type = map(object({
+    type    = optional(string, "A")
+    content = string
+    ttl     = optional(number, 300)
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for hostname, record in var.dns_only_records :
+      length(trimspace(hostname)) > 0 &&
+      contains(["A", "AAAA", "CNAME"], upper(record.type)) &&
+      length(trimspace(record.content)) > 0 &&
+      record.ttl >= 60 && record.ttl <= 86400
+    ])
+    error_message = "DNS-only records require a non-empty hostname/content, type A, AAAA, or CNAME, and a TTL from 60 to 86400 seconds."
+  }
 }

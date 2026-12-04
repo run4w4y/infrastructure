@@ -1,5 +1,27 @@
+include "root" {
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
+}
+
 terraform {
   source = "../../../modules/cloudflare"
+}
+
+generate "cluster_providers" {
+  path      = "providers_cluster.tf"
+  if_exists = "overwrite_terragrunt"
+  contents = join("\n", [
+    include.root.locals.cluster_http_headers_var,
+    include.root.locals.cluster_providers.vault,
+  ])
+}
+
+locals {
+  # Explicit rollout latches. Keep the issued workload token under Terraform
+  # ownership, and publish the shared direct VPN origin A record (sync) for
+  # native port 443 Hysteria 2 (UDP) and Xray (TCP).
+  hysteria_acme_token_enabled = true
+  vpn_dns_enabled             = true
 }
 
 dependency "infisical" {
@@ -7,12 +29,6 @@ dependency "infisical" {
 }
 
 inputs = {
-  cloudflare_access_headers = get_env("CF_ACCESS_CLIENT_ID", "") == "" ? {} : {
-    "CF-Access-Client-Id"     = get_env("CF_ACCESS_CLIENT_ID")
-    "CF-Access-Client-Secret" = get_env("CF_ACCESS_CLIENT_SECRET")
-  }
-
-  vault_address         = get_env("VAULT_ADDR")
   domain_name           = get_env("DOMAIN_NAME")
   cloudflare_account_id = get_env("CF_ACCOUNT_ID")
   cloudflare_api_token  = get_env("CF_API_TOKEN")
@@ -40,22 +56,15 @@ inputs = {
       }
     }
   ]
-}
 
-generate "backend" {
-  path      = "backend.tf"
-  if_exists = "overwrite"
+  hysteria_acme_token_enabled = local.hysteria_acme_token_enabled
+  ech_enabled                 = false
 
-  contents = <<EOF
-terraform {
-  cloud {
-    organization = "${get_env("TF_CLOUD_ORGANIZATION")}"
-
-    workspaces {
-      project = "${get_env("TF_CLOUD_PROJECT")}"
-      name    = "interserver-run4w4y-cloudflare"
+  dns_only_records = local.vpn_dns_enabled ? {
+    sync = {
+      type    = "A"
+      content = get_env("SERVER_IP_ADDRESS", "")
+      ttl     = 300
     }
-  }
-}
-EOF
+  } : {}
 }

@@ -1,6 +1,5 @@
 - src: geerlingguy.docker
   version: '7.3.0'
-- src: griggheo.consul-template
 - src: ahuffman.resolv
 - src: darkwizard242.cni
 - name: ansible-consul

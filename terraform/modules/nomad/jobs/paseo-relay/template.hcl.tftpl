@@ -1,0 +1,128 @@
+job "paseo-relay" {
+  datacenters = ["dc1"]
+  type        = "service"
+
+  meta {
+    role            = "native-paseo-relay"
+    source_revision = "${source_revision}"
+  }
+
+  group "relay" {
+    count = 1
+
+    network {
+      mode = "bridge"
+    }
+
+    task "relay" {
+      driver = "docker"
+      user   = "65534"
+
+      config {
+        image           = "${image}"
+        force_pull      = false
+        init            = true
+        readonly_rootfs = true
+        cap_drop        = ["ALL"]
+        security_opt    = ["no-new-privileges"]
+        pids_limit      = 128
+%{ if docker_auth_password != "" ~}
+
+        auth {
+          username = ${jsonencode(docker_auth_username)}
+          password = ${jsonencode(docker_auth_password)}
+        }
+%{ endif ~}
+
+        mount {
+          type   = "tmpfs"
+          target = "/tmp"
+
+          tmpfs_options {
+            size = 16777216
+          }
+        }
+      }
+
+      env {
+        PASEO_RELAY_ACCEPTORS              = "4"
+        PASEO_RELAY_CONNECTIONS_PER_ACCEPTOR = "32"
+        PASEO_RELAY_INGRESS_BUDGET_BYTES   = "134217728"
+        PASEO_RELAY_MEMORY_WATERMARK_BYTES = "402653184"
+      }
+
+      resources {
+        cpu        = 100
+        memory     = 32
+        memory_max = 512
+      }
+
+      restart {
+        attempts = 5
+        interval = "10m"
+        delay    = "5s"
+        mode     = "delay"
+      }
+
+      kill_timeout = "30s"
+
+      logs {
+        max_files     = 3
+        max_file_size = 10
+      }
+    }
+
+    service {
+      name = "paseo-relay"
+      task = "relay"
+      port = "4000"
+
+      tags = [
+        "traefik.enable=true",
+        "traefik.consulcatalog.connect=true",
+        "traefik.subdomain=${subdomain}",
+        "traefik.http.routers.paseo-relay.entrypoints=web",
+        "traefik.http.routers.paseo-relay.rule=(${host_rule}) && (Path(`/ws`) || Path(`/health`) || Path(`/ready`))"
+      ]
+
+      check {
+        name     = "paseo-relay-ready"
+        type     = "http"
+        path     = "/ready"
+        expose   = true
+        interval = "15s"
+        timeout  = "5s"
+
+        check_restart {
+          limit = 3
+          grace = "90s"
+        }
+      }
+
+      connect {
+        sidecar_service {
+          proxy {
+            local_service_address = "127.0.0.1"
+            local_service_port    = 4000
+          }
+        }
+
+        sidecar_task {
+          resources {
+            cpu        = 25
+            memory     = 32
+            memory_max = 128
+          }
+        }
+      }
+    }
+
+    update {
+      max_parallel      = 1
+      min_healthy_time  = "10s"
+      healthy_deadline  = "5m"
+      progress_deadline = "8m"
+      auto_revert       = true
+    }
+  }
+}

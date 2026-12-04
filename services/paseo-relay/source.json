@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/getpaseo/paseo-relay",
+  "revision": "51960c8a6f0b885dc26a090a967728ea086c801e",
+  "source_nar_hash": "sha256-rSbnRDy2SQzwHgpVVsNlJUryLQLd1EkWviI50VYIZ0E=",
+  "protocol": "native Paseo relay v2, stock Paseo 0.13.2",
+  "builder": "hexpm/elixir:1.20.2-erlang-29.0.2-debian-bookworm-20260623-slim@sha256:2f7018f129c268e439a4e4054d9487a85ad4c2f05141e9347a4442e8a4b3712c",
+  "runtime": "debian:bookworm-slim@sha256:7ff6ba31527b9e336162fa061746c366c4b2032f4d2cff2078bea43f78efe3f8"
+}

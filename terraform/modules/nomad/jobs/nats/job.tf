@@ -1,3 +1,13 @@
+variable "image" {
+  description = "Pinned NATS image reference, including sha256 digest."
+  type        = string
+
+  validation {
+    condition     = can(regex("^.+:[^@]+@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "image must pin a NATS tag to an exact sha256 digest."
+  }
+}
+
 variable "cpu" {
   type = number
 }
@@ -44,6 +54,7 @@ variable "sidecar_memory_max" {
 
 resource "nomad_job" "nats_job" {
   jobspec = templatefile("${path.module}/template.hcl.tftpl", {
+    image                = var.image
     cpu                  = var.cpu
     memory               = var.memory
     client_port          = var.client_port

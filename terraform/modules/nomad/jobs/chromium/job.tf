@@ -1,6 +1,11 @@
 variable "image" {
   description = "Pinned chromedp/headless-shell image reference, including sha256 digest."
   type        = string
+
+  validation {
+    condition     = can(regex("^.+:[^@]+@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "image must pin a chromedp/headless-shell tag to an exact sha256 digest."
+  }
 }
 
 variable "cpu" {

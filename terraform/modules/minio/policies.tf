@@ -48,9 +48,7 @@ resource "minio_iam_user_policy_attachment" "share" {
   policy_name = minio_iam_policy.share.id
 }
 
-# The registry owns generated artifacts and is the only writer to the facts
-# bucket. Facts publication is authenticated by the registry API; the registry
-# can create immutable objects and update current.json, but cannot delete facts.
+# The live registry uses the objects bucket and historical facts bucket.
 
 data "minio_iam_policy_document" "cv_registry" {
   statement {
@@ -91,63 +89,73 @@ resource "minio_iam_user_policy_attachment" "cv_registry" {
   policy_name = minio_iam_policy.cv_registry.id
 }
 
-# The PDF worker can deduplicate, read, and write generated artifacts. It has no
-# access to the facts bucket and cannot delete objects.
-
-data "minio_iam_policy_document" "cv_pdf_worker" {
-  statement {
-    sid       = "CvPdfObjectBucketDiscovery"
-    effect    = "Allow"
-    actions   = ["s3:GetBucketLocation", "s3:ListBucket"]
-    principal = "*"
-    resources = ["arn:aws:s3:::${local.cv_objects_bucket}"]
-  }
-
-  statement {
-    sid       = "CvPdfObjectReadWrite"
-    effect    = "Allow"
-    actions   = ["s3:GetObject", "s3:PutObject"]
-    principal = "*"
-    resources = ["arn:aws:s3:::${local.cv_objects_bucket}/*"]
-  }
+resource "minio_s3_bucket_policy" "media_playback" {
+  bucket = minio_s3_bucket.media.bucket
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "ReadMediaThroughAuthenticatedProxy"
+      Effect    = "Allow"
+      Principal = { AWS = ["*"] }
+      Action    = ["s3:GetObject"]
+      Resource  = ["arn:aws:s3:::${minio_s3_bucket.media.bucket}/*.mp4"]
+      Condition = {
+        StringEquals = {
+          "aws:Referer" = jsondecode(data.vault_kv_secret_v2.media_access.data_json).origin_key
+        }
+      }
+    }]
+  })
 }
 
-resource "minio_iam_policy" "cv_pdf_worker" {
-  name   = "${minio_iam_user.cv_pdf_worker.name}-policy"
-  policy = data.minio_iam_policy_document.cv_pdf_worker.json
+resource "minio_iam_policy" "media_upload" {
+  name = "media-upload"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]
+        Resource = ["arn:aws:s3:::${minio_s3_bucket.media.bucket}"]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+        Resource = ["arn:aws:s3:::${minio_s3_bucket.media.bucket}/*"]
+      }
+    ]
+  })
 }
 
-resource "minio_iam_user_policy_attachment" "cv_pdf_worker" {
-  user_name   = minio_iam_user.cv_pdf_worker.id
-  policy_name = minio_iam_policy.cv_pdf_worker.id
+resource "minio_iam_user_policy_attachment" "media_upload" {
+  user_name   = minio_iam_user.media_upload.id
+  policy_name = minio_iam_policy.media_upload.id
 }
 
-# Facts publishing is isolated from generated CV artifacts.
+# Read-only S3 policy for the cluster backup job.
 
-data "minio_iam_policy_document" "cv_facts_publisher" {
-  statement {
-    sid       = "CvFactsBucketDiscovery"
-    effect    = "Allow"
-    actions   = ["s3:GetBucketLocation", "s3:ListBucket"]
-    principal = "*"
-    resources = ["arn:aws:s3:::${local.cv_facts_bucket}"]
-  }
-
-  statement {
-    sid       = "CvFactsManagement"
-    effect    = "Allow"
-    actions   = ["s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
-    principal = "*"
-    resources = ["arn:aws:s3:::${local.cv_facts_bucket}/*"]
-  }
+resource "minio_iam_policy" "backup" {
+  name = "${minio_iam_user.backup.name}-readonly"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "BackupBucketDiscovery"
+        Effect   = "Allow"
+        Action   = ["s3:GetBucketLocation", "s3:ListBucket"]
+        Resource = [for b in local.backup_buckets : "arn:aws:s3:::${b}"]
+      },
+      {
+        Sid      = "BackupObjectRead"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = [for b in local.backup_buckets : "arn:aws:s3:::${b}/*"]
+      }
+    ]
+  })
 }
 
-resource "minio_iam_policy" "cv_facts_publisher" {
-  name   = "${minio_iam_user.cv_facts_publisher.name}-policy"
-  policy = data.minio_iam_policy_document.cv_facts_publisher.json
-}
-
-resource "minio_iam_user_policy_attachment" "cv_facts_publisher" {
-  user_name   = minio_iam_user.cv_facts_publisher.id
-  policy_name = minio_iam_policy.cv_facts_publisher.id
+resource "minio_iam_user_policy_attachment" "backup" {
+  user_name   = minio_iam_user.backup.id
+  policy_name = minio_iam_policy.backup.id
 }

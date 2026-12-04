@@ -14,3 +14,17 @@ resource "vault_kv_secret_v2" "cloudflared_tunnel_id" {
     tunnel_id = cloudflare_zero_trust_tunnel_cloudflared.this_tunnel.id
   })
 }
+
+resource "vault_kv_secret_v2" "hysteria_acme" {
+  count = var.hysteria_acme_token_enabled ? 1 : 0
+
+  mount = "secret"
+  name  = "hysteria/acme"
+  data_json = jsonencode({
+    cloudflare_api_token = cloudflare_account_token.hysteria_acme[0].value
+  })
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}

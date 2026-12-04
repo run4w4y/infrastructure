@@ -1,0 +1,87 @@
+name: Build paseo-relay image
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "services/paseo-relay/**"
+      - ".github/workflows/build-paseo-relay.yml"
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/paseo-relay
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout infrastructure repository
+        uses: actions/checkout@v4
+
+      - name: Read pinned upstream source revision
+        id: source
+        run: |
+          repo="$(jq -er '.repository' services/paseo-relay/source.json)"
+          rev="$(jq -er '.revision' services/paseo-relay/source.json)"
+          echo "repository=${repo}" >> "$GITHUB_OUTPUT"
+          echo "revision=${rev}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch pinned paseo-relay source
+        run: |
+          mkdir -p /tmp/paseo-relay-src
+          git init /tmp/paseo-relay-src
+          git -C /tmp/paseo-relay-src remote add origin "${{ steps.source.outputs.repository }}"
+          git -C /tmp/paseo-relay-src fetch --depth 1 origin "${{ steps.source.outputs.revision }}"
+          git -C /tmp/paseo-relay-src checkout --detach FETCH_HEAD
+          actual_rev="$(git -C /tmp/paseo-relay-src rev-parse HEAD)"
+          if [ "${actual_rev}" != "${{ steps.source.outputs.revision }}" ]; then
+            echo "Fetched revision ${actual_rev} does not match pinned ${{ steps.source.outputs.revision }}" >&2
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push paseo-relay image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: /tmp/paseo-relay-src
+          file: ./services/paseo-relay/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.source.outputs.revision }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ steps.source.outputs.repository }}
+            org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Write pinned image reference to job summary
+        env:
+          SOURCE_REV: ${{ steps.source.outputs.revision }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### paseo-relay image published"
+            echo ""
+            echo "Pinned reference for \`terraform/live/interserver-run4w4y/nomad/jobs/paseo_relay.hcl\`:"
+            echo ""
+            echo '```text'
+            echo "${REGISTRY}/${IMAGE_NAME}:${SOURCE_REV}@${IMAGE_DIGEST}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

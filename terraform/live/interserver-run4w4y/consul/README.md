@@ -1,69 +1,30 @@
-# Consul
+# Consul live workspace
 
-## Before running terraform
-Consul has to already be deployed with Ansible, refer to `/deployment/ansible` on how to get Consul running
+Configures Consul ACL policies/tokens, Connect CA parameters, and service mesh
+intentions (`consul_config_entry`).
 
-## Required environment variables
-- `CONSUL_HTTP_ADDR` - Consul address
-- `CONSUL_HTTP_TOKEN` - Consul token (master ACL token)
-- `INFISICAL_PROJECT_ID` - optional; when set, Terraform publishes service-specific Consul ACL tokens to Infisical
+## Prerequisites
 
-The parent environment `.envrc` loads `/terraform` from Infisical automatically when entering `terraform/live/interserver-run4w4y` and the Infisical CLI is authenticated.
+Consul must already be provisioned via Ansible (see `ansible/README.md`).
 
-When publishing to Infisical, authenticate the provider with the Infisical environment variables for your chosen auth method, such as Universal Auth or an access token.
+Required environment variables (loaded via direnv from Infisical `/terraform`):
 
-## Applying configuration
-Check the terraform plan
-```bash
+- `CONSUL_HTTP_ADDR` — Consul API endpoint
+- `CONSUL_HTTP_TOKEN` — Consul bootstrap/admin ACL token
+- `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` — optional Cloudflare Access headers attached via `root.hcl`
+- `INFISICAL_PROJECT_ID` — optional; when set, publishes `VAULT_CONSUL_TOKEN` and `NOMAD_CONSUL_TOKEN` into Infisical (`/ansible` by default)
+
+## Usage
+
+```sh
 terragrunt plan
-```
-
-If the plan looks alright, apply the changes
-```bash
 terragrunt apply
 ```
 
-## Publishing created tokens
+## Reading generated tokens manually
 
-When `INFISICAL_PROJECT_ID` is set, Terraform writes service-specific Consul ACL tokens into Infisical under `/ansible` by default:
-
-- `VAULT_CONSUL_TOKEN`
-- `NOMAD_CONSUL_TOKEN`
-
-Make sure that folder exists in Infisical before applying.
-
-You can override the target folder with `INFISICAL_ANSIBLE_FOLDER_PATH`, the Infisical environment with `INFISICAL_ENV`, and the host with `INFISICAL_HOST`.
-
-## Reading and using created tokens manually
-
-### DNS token
-Reading the token from TF output
-
-```bash
-terragrunt output consul_acl_token_dns
+```sh
+terragrunt output -raw consul_acl_token_dns
+terragrunt output -raw consul_acl_token_vault
+terragrunt output -raw consul_acl_token_nomad
 ```
-
-You can set this token as the default agent-token
-
-```bash
-consul acl set-agent-token default <secret_id of the token>
-```
-
-### Vault token
-Reading the token from TF output
-
-```bash
-terragrunt output consul_acl_token_vault
-```
-
-You can use this token for the Vault deployment with Ansible (use this token in the `group_vars/vault_instances` variable file)
-
-### Nomad token
-
-Reading the token from TF output
-
-```bash
-terragrunt output consul_acl_token_nomad
-```
-
-You can use this token for the Nomad deployment with Ansible (use this token in the `group_vars/nomad_instances` variable file)

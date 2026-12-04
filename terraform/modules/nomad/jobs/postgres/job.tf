@@ -1,3 +1,13 @@
+variable "image" {
+  description = "Pinned PostgreSQL 17 image reference, including sha256 digest."
+  type        = string
+
+  validation {
+    condition     = can(regex("^.+:[^@]+@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "image must pin a PostgreSQL tag to an exact sha256 digest."
+  }
+}
+
 variable "cpu" {}
 
 variable "memory" {}
@@ -20,6 +30,7 @@ variable "sidecar_memory_max" {}
 
 resource "nomad_job" "postgres_job" {
   jobspec = templatefile("${path.module}/template.hcl.tftpl", {
+    image              = var.image
     cpu                = var.cpu
     memory             = var.memory
     port               = var.port

@@ -39,36 +39,19 @@ resource "vault_kv_secret_v2" "cv_registry_postgres_secret" {
   })
 }
 
-# Restricted credentials for the PDF worker.
+# Read-only cluster backup credentials
 
-resource "random_password" "cv_pdf_worker_postgres" {
+resource "random_password" "backup_postgres" {
   length  = 32
   special = false
 }
 
-resource "vault_kv_secret_v2" "cv_pdf_worker_postgres_secret" {
+resource "vault_kv_secret_v2" "backup_postgres_credentials" {
   mount = "secret"
-  name  = "cv-pdf-worker/postgres-credentials"
+  name  = "backup/postgres"
   data_json = jsonencode({
-    username = postgresql_role.cv_pdf_worker.name
-    password = random_password.cv_pdf_worker_postgres.result
-    database = postgresql_database.cv_registry.name
-  })
-}
-
-# Restricted credentials for the short-lived listing-check runner.
-
-resource "random_password" "cv_listing_checker_postgres" {
-  length  = 32
-  special = false
-}
-
-resource "vault_kv_secret_v2" "cv_listing_checker_postgres_secret" {
-  mount = "secret"
-  name  = "cv-listing-checker/postgres-credentials"
-  data_json = jsonencode({
-    username = postgresql_role.cv_listing_checker.name
-    password = random_password.cv_listing_checker_postgres.result
-    database = postgresql_database.cv_registry.name
+    username  = postgresql_role.backup.name
+    password  = random_password.backup_postgres.result
+    databases = [postgresql_database.ente.name, postgresql_database.cv_registry.name]
   })
 }

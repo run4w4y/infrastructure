@@ -33,8 +33,8 @@ resource "minio_s3_bucket" "cv_objects" {
   }
 }
 
-resource "minio_s3_bucket" "cv_facts" {
-  bucket = local.cv_facts_bucket
+resource "minio_s3_bucket" "media" {
+  bucket = local.media_bucket
   acl    = "private"
 
   lifecycle {

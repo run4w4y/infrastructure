@@ -7,7 +7,7 @@
       tags:
         - vault
   vars:
-    vault_version: 1.19.3
+    vault_version: 2.2.0
     vault_datacenter: "dc1"
     vault_domain: "consul"
     vault_backend: consul
@@ -30,5 +30,5 @@
     vault_service_registration_consul_address: consul.service.consul:8501
     vault_service_registration_consul_scheme: https
     vault_service_registration_consul_template: vault-consul-registration.hcl.j2
-    vault_zip_url: "https://hashicorp-releases.yandexcloud.net/vault/{{ vault_version }}/vault_{{ vault_version }}_linux_amd64.zip"
-    vault_checksum_file_url: "https://hashicorp-releases.yandexcloud.net/vault/{{ vault_version }}/vault_{{ vault_version}}_SHA256SUMS"
+    vault_zip_url: "https://releases.hashicorp.com/vault/{{ vault_version }}/vault_{{ vault_version }}_linux_amd64.zip"
+    vault_checksum_file_url: "https://releases.hashicorp.com/vault/{{ vault_version }}/vault_{{ vault_version}}_SHA256SUMS"

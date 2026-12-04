@@ -19,18 +19,8 @@
           - lookup('ansible.builtin.env', 'NOMAD_GOSSIP_KEY') | length == 44
         fail_msg: Load NOMAD_GOSSIP_KEY from the infra project's /ansible folder before bootstrap.
       no_log: true
-    - name: Check for configuration owned by the retired TLS migration
-      ansible.builtin.stat:
-        path: /etc/nomad.d/zz-cluster-security.json
-      register: legacy_nomad_security
-
-    - name: Require the security settings to use the normal Nomad configuration
-      ansible.builtin.assert:
-        that:
-          - not legacy_nomad_security.stat.exists
-        fail_msg: Consolidate and validate the existing TLS overlay before applying the normal Nomad role; its restart handlers must not perform this one-time adoption.
   vars:
-    nomad_version: 1.10.0
+    nomad_version: 2.0.7
     nomad_allow_purge_config: no
     nomad_leave_on_terminate: false
     nomad_encrypt_enable: true
@@ -78,13 +68,17 @@
     # consul-cni
     nomad_cni_enable: true
     nomad_cni_dir: /opt/cni/bin
-    consul_cni_version: "1.7.0"
+    consul_cni_version: "2.0.4"
     consul_cni_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
+    consul_cni_checksums:
+      amd64: "4752049f9f03cb68bf027dab67dda620fa9612ee05ccbf2669dac7c24ecb7ed4"
+      arm64: "0a6391ed1e734b7542fd0fa5b0935d82f5b742aa09303efe5074f70cacb30dcf"
 
     # debug
     nomad_meta:
-      connect:
-        log_level: "debug"
+      connect.log_level: "info"
+      connect.proxy_concurrency: "1"
+      connect.sidecar_image: "envoyproxy/envoy@sha256:93a82e7584cb8181ad408e4e49477a3ae1d775f698214841eda4e9309fc06a06"
 
     nomad_config_custom:
       leave_on_terminate: false
@@ -127,8 +121,6 @@
           default_identity:
             - aud: ["vault.io"]
               ttl: 1h
-              extra_claims:
-                - unqiue_id: "${job.region}:${job.namespace}:${job.id}"
 
       plugin:
         - docker:
@@ -144,13 +136,14 @@
                   image: true
                   image_delay: "1h"
 
-    nomad_zip_url: 'https://hashicorp-releases.yandexcloud.net/nomad/{{ nomad_version }}/nomad_{{ nomad_version }}_linux_{{ nomad_architecture }}.zip'
-    nomad_checksum_file_url: 'https://hashicorp-releases.yandexcloud.net/nomad/{{ nomad_version }}/nomad_{{ nomad_version }}_SHA256SUMS'
+    nomad_zip_url: 'https://releases.hashicorp.com/nomad/{{ nomad_version }}/nomad_{{ nomad_version }}_linux_{{ nomad_architecture }}.zip'
+    nomad_checksum_file_url: 'https://releases.hashicorp.com/nomad/{{ nomad_version }}/nomad_{{ nomad_version }}_SHA256SUMS'
 
   post_tasks:
     - name: download consul-cni plugin
       ansible.builtin.get_url:
-        url: "https://hashicorp-releases.yandexcloud.net/consul-cni/{{ consul_cni_version }}/consul-cni_{{ consul_cni_version }}_linux_{{ consul_cni_arch }}.zip"
+        url: "https://releases.hashicorp.com/consul-cni/{{ consul_cni_version }}/consul-cni_{{ consul_cni_version }}_linux_{{ consul_cni_arch }}.zip"
+        checksum: "sha256:{{ consul_cni_checksums[consul_cni_arch] }}"
         dest: "/tmp/consul-cni_{{ consul_cni_version }}.zip"
         mode: "0644"
       register: consul_cni_zip
@@ -160,4 +153,3 @@
         src: "{{ consul_cni_zip.dest }}"
         dest: "{{ nomad_cni_dir | default('/opt/cni/bin') }}"
         remote_src: yes
-        creates: "{{ nomad_cni_dir | default('/opt/cni/bin') }}/consul-cni"

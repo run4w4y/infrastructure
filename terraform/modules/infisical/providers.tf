@@ -6,9 +6,16 @@ terraform {
       source  = "Infisical/infisical"
       version = "~> 0.16"
     }
+
+    random = {
+      source  = "hashicorp/random"
+      version = "3.6.2"
+    }
   }
 }
 
 provider "infisical" {
   host = var.infisical_host
 }
+
+provider "random" {}

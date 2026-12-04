@@ -32,7 +32,7 @@
       tags:
         - consul
   vars:
-    consul_version: 1.20.6
+    consul_version: 2.0.4
     consul_datacenter: "dc1"
     consul_acl_datacenter: "dc1"
     consul_acl_enable: yes
@@ -43,8 +43,8 @@
     consul_acl_master_token_display: "{{ 'no' if (consul_acl_master_token | default('') | trim | length) > 0 else 'yes' }}"
     consul_node_role: server
     consul_node_name: "{{ inventory_hostname | replace('.', '_') }}"
-    consul_zip_url: 'https://hashicorp-releases.yandexcloud.net//consul/{{ consul_version }}/consul_{{ consul_version }}_{{ consul_os }}_{{ consul_architecture }}.zip'
-    consul_checksum_file_url: 'https://hashicorp-releases.yandexcloud.net//consul/{{ consul_version }}/consul_{{ consul_version }}_SHA256SUMS'
+    consul_zip_url: 'https://releases.hashicorp.com/consul/{{ consul_version }}/consul_{{ consul_version }}_{{ consul_os }}_{{ consul_architecture }}.zip'
+    consul_checksum_file_url: 'https://releases.hashicorp.com/consul/{{ consul_version }}/consul_{{ consul_version }}_SHA256SUMS'
     consul_bootstrap_expect: "{{ 'no' if (consul_acl_master_token | default('') | trim | length) > 0 else 'yes' }}"
     consul_acl_default_policy: deny
     consul_ports_grpc: 8502

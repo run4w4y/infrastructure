@@ -58,8 +58,9 @@ EOH
       }
 
       config {
-        image = "nats:2.14.3-alpine"
-        args  = ["--config", "/secrets/nats.conf"]
+        image      = "${image}"
+        force_pull = false
+        args       = ["--config", "/secrets/nats.conf"]
       }
 
       resources {

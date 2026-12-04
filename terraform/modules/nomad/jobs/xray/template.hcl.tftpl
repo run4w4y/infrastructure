@@ -1,0 +1,193 @@
+job "xray" {
+  datacenters = ["dc1"]
+  type        = "service"
+
+  group "xray" {
+    count = ${count}
+
+    network {
+      mode = "host"
+
+      port "vless" {
+        static           = ${port}
+        ignore_collision = true
+      }
+    }
+
+    task "xray" {
+      driver = "docker"
+      user   = "65534"
+
+      vault {}
+
+      template {
+        destination = "secrets/config.json"
+        change_mode = "restart"
+        perms       = "0400"
+        uid         = 65534
+        gid         = 65534
+
+        data = <<EOH
+{{ with secret "secret/data/xray/runtime" }}
+{
+  "log": {
+    "access": "none",
+    "error": "",
+    "loglevel": "error",
+    "dnsLog": false
+  },
+  "dns": {
+    "servers": [
+      "1.1.1.1",
+      "8.8.8.8"
+    ],
+    "queryStrategy": "UseIP"
+  },
+  "inbounds": [
+    {
+      "tag": "vless-reality",
+      "listen": "::",
+      "port": ${port},
+      "protocol": "vless",
+      "settings": {
+        "clients": {{ .Data.data.clients | toJSON }},
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "show": false,
+          "target": ${target},
+          "xver": 0,
+          "serverNames": ${server_names},
+          "privateKey": {{ .Data.data.private_key | toJSON }},
+          "mldsa65Seed": {{ .Data.data.mldsa65_seed | toJSON }},
+          "shortIds": {{ .Data.data.short_ids | toJSON }},
+          "maxTimeDiff": 60000,
+          "minClientVer": ${min_client_ver}
+        }
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "direct",
+      "protocol": "freedom",
+      "streamSettings": {
+        "sockopt": {
+          "domainStrategy": "UseIP"
+        }
+      }
+    },
+    {
+      "tag": "blocked",
+      "protocol": "blackhole"
+    }
+  ],
+  "routing": {
+    "domainStrategy": "IPIfNonMatch",
+    "rules": [
+      {
+        "type": "field",
+        "domain": [
+          "full:localhost",
+          "domain:consul",
+          "domain:local",
+          "domain:internal"
+        ],
+        "outboundTag": "blocked"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "{{ env "attr.unique.network.ip-address" }}/32",
+          "0.0.0.0/8",
+          "10.0.0.0/8",
+          "100.64.0.0/10",
+          "127.0.0.0/8",
+          "169.254.0.0/16",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "::/128",
+          "::1/128",
+          "fc00::/7",
+          "fe80::/10"
+        ],
+        "outboundTag": "blocked"
+      }
+    ]
+  }
+}
+{{ end }}
+EOH
+      }
+
+      config {
+        image           = "${image}"
+        force_pull      = false
+        network_mode    = "host"
+        args            = ["run", "-c", "/secrets/config.json"]
+        init            = true
+        readonly_rootfs = true
+        cap_drop        = ["ALL"]
+        security_opt    = ["no-new-privileges"]
+        pids_limit      = 128
+
+        mount {
+          type     = "tmpfs"
+          target   = "/tmp"
+          readonly = false
+
+          tmpfs_options {
+            size = 16777216
+          }
+        }
+      }
+
+      resources {
+        cpu        = ${cpu}
+        memory     = ${memory}
+        memory_max = ${memory_max}
+      }
+
+      restart {
+        attempts = 10
+        interval = "5m"
+        delay    = "15s"
+        mode     = "delay"
+      }
+
+      kill_timeout = "30s"
+    }
+
+    service {
+      name    = "xray"
+      task    = "xray"
+      address = "127.0.0.1"
+      port    = "vless"
+      tags    = ["traefik.enable=false"]
+
+      check {
+        name     = "xray-tcp"
+        type     = "tcp"
+        interval = "30s"
+        timeout  = "5s"
+
+        check_restart {
+          limit = 3
+          grace = "60s"
+        }
+      }
+    }
+
+    update {
+      health_check     = "checks"
+      max_parallel     = 1
+      min_healthy_time = "10s"
+      healthy_deadline = "3m"
+      auto_revert      = true
+      canary           = 0
+    }
+  }
+}

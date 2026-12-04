@@ -1,0 +1,17 @@
+[Unit]
+Description=Keep cluster APIs, RPC, DNS, and workload ports private
+DefaultDependencies=no
+After=systemd-sysctl.service
+Wants=network-pre.target
+Before=network-pre.target shutdown.target docker.service consul.service nomad.service vault.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/cluster-firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/cluster-firewall.nft
+ExecStop=/usr/sbin/nft destroy table inet cluster_firewall
+
+[Install]
+WantedBy=multi-user.target

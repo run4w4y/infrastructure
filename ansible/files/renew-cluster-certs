@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+CA_CERT="/etc/consul/ssl/ca-consul.pem"
+CA_KEY="/etc/consul/ssl/ca-consul-key.pem"
+TRUST_CERT="/usr/local/share/ca-certificates/cluster-control.crt"
+CA_MIN_SECONDS=7862400        # 91 days
+RENEW_THRESHOLD_SECONDS=1814400 # 21 days
+CERT_DAYS=90
+
+HOST_IP="${CLUSTER_CERT_HOST_IP:-}"
+FORCE=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --host-ip)
+      [[ $# -ge 2 ]] || { echo "Missing value for --host-ip" >&2; exit 2; }
+      HOST_IP="$2"
+      shift 2
+      ;;
+    --force)
+      FORCE=1
+      shift
+      ;;
+    *)
+      echo "Usage: $0 --host-ip <ip> [--force]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+[[ -n "$HOST_IP" ]] || { echo "Host IP is required via --host-ip or CLUSTER_CERT_HOST_IP" >&2; exit 2; }
+
+CERT_IPS=("127.0.0.1" "172.26.64.1" "$HOST_IP")
+
+pubkey_sha256_cert() {
+  openssl x509 -in "$1" -pubkey -noout | openssl pkey -pubin -outform der | sha256sum | awk '{print $1}'
+}
+
+pubkey_sha256_key() {
+  openssl pkey -in "$1" -pubout -outform der | sha256sum | awk '{print $1}'
+}
+
+cert_sha256() {
+  openssl x509 -in "$1" -noout -fingerprint -sha256 | sed 's/^.*=//'
+}
+
+served_cert_sha256() {
+  local port="$1" server_name="$2"
+  openssl s_client -connect "127.0.0.1:${port}" -servername "$server_name" \
+    -CAfile "$CA_CERT" -verify_hostname "$server_name" -verify_return_error \
+    </dev/null 2>/dev/null \
+    | openssl x509 -noout -fingerprint -sha256 | sed 's/^.*=//'
+}
+
+check_vault_registration() {
+  python3 - /etc/vault.d/vault_main.hcl <<'PY'
+import re, sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    content = fh.read()
+
+blocks = re.findall(r'(?ms)^\s*service_registration\s+"consul"\s*\{(.*?)^\s*\}', content)
+if len(blocks) != 1:
+    sys.exit("Vault needs exactly one explicit Consul service_registration stanza before certificate reload.")
+if re.search(r'disable_registration\s*=\s*"?true', blocks[0]):
+    sys.exit("Vault Consul service_registration must not set disable_registration = true.")
+PY
+}
+
+check_health_json() {
+  local svc="$1" body="$2"
+  python3 - "$svc" "$body" <<'PY'
+import json, sys
+
+svc, raw = sys.argv[1], sys.argv[2]
+data = json.loads(raw)
+if svc == "nomad":
+    if not (isinstance(data, str) and len(data) > 0):
+        sys.exit("Nomad leader response is empty.")
+elif svc == "vault":
+    if not (isinstance(data, dict) and data.get("initialized") is True and data.get("sealed") is False):
+        sys.exit(f"Vault is not initialized and unsealed: {data}")
+PY
+}
+
+verify_service() {
+  local svc="$1" port="$2" health_path="$3" first_dns="$4" expected_cert="$5"
+  local expected_fp served_fp="" body="" i
+
+  expected_fp="$(cert_sha256 "$expected_cert")"
+
+  for ((i = 1; i <= 15; i++)); do
+    if served_fp="$(served_cert_sha256 "$port" "$first_dns" 2>/dev/null)" && [[ "$served_fp" == "$expected_fp" ]]; then
+      break
+    fi
+    sleep 2
+  done
+
+  if [[ "$served_fp" != "$expected_fp" ]]; then
+    echo "${svc}: served certificate fingerprint '${served_fp}' did not match expected '${expected_fp}'" >&2
+    return 1
+  fi
+
+  for ((i = 1; i <= 15; i++)); do
+    if body="$(curl -fsS --cacert "$CA_CERT" --noproxy '*' --max-time 5 "https://127.0.0.1:${port}${health_path}" 2>/dev/null)" \
+      && check_health_json "$svc" "$body" 2>/dev/null; then
+      break
+    fi
+    body=""
+    sleep 2
+  done
+
+  if [[ -z "$body" ]]; then
+    echo "${svc}: HTTPS health check failed at https://127.0.0.1:${port}${health_path}" >&2
+    return 1
+  fi
+
+  if [[ "$svc" == "vault" ]]; then
+    getent ahostsv4 vault.service.consul >/dev/null
+  fi
+}
+
+issue_and_activate() {
+  local svc="$1" port="$2" health_path="$3" owner="$4" group="$5" prev_dir="$6"
+  shift 6
+  local dns_names=("$@")
+  local first_dns="${dns_names[0]}"
+  local pki_dir="/etc/cluster-pki/${svc}"
+  local current_link="${pki_dir}/current"
+  local next_dir san_entries=() d ip serial
+
+  next_dir="$(mktemp -d "${pki_dir}/issued-XXXXXX")"
+  cleanup_failed() {
+    if [[ "$(readlink "$current_link" 2>/dev/null || true)" != "$next_dir" ]]; then
+      rm -rf "$next_dir"
+    fi
+  }
+
+  if ! (
+    set -euo pipefail
+    chown "root:${group}" "$next_dir"
+    chmod 0750 "$next_dir"
+
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "${next_dir}/key.pem"
+    chown "${owner}:${group}" "${next_dir}/key.pem"
+    chmod 0600 "${next_dir}/key.pem"
+
+    for d in "${dns_names[@]}"; do
+      san_entries+=("DNS:${d}")
+    done
+    for ip in "${CERT_IPS[@]}"; do
+      san_entries+=("IP:${ip}")
+    done
+
+    cat >"${next_dir}/ext.cnf" <<EOF
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth, clientAuth
+subjectAltName = $(IFS=,; echo "${san_entries[*]}")
+EOF
+
+    openssl req -new -key "${next_dir}/key.pem" -subj "/CN=${first_dns}" -out "${next_dir}/request.pem"
+    serial="0x01$(openssl rand -hex 15)"
+    openssl x509 -req -in "${next_dir}/request.pem" \
+      -CA "$CA_CERT" -CAkey "$CA_KEY" -set_serial "$serial" \
+      -out "${next_dir}/cert.pem" -days "$CERT_DAYS" -sha256 \
+      -extfile "${next_dir}/ext.cnf"
+
+    rm -f "${next_dir}/request.pem" "${next_dir}/ext.cnf"
+    chown "${owner}:${group}" "${next_dir}/cert.pem"
+    chmod 0644 "${next_dir}/cert.pem"
+
+    for d in "${dns_names[@]}"; do
+      openssl verify -CAfile "$CA_CERT" -verify_hostname "$d" "${next_dir}/cert.pem" >/dev/null
+    done
+    for ip in "${CERT_IPS[@]}"; do
+      openssl verify -CAfile "$CA_CERT" -verify_ip "$ip" "${next_dir}/cert.pem" >/dev/null
+    done
+
+    [[ "$(pubkey_sha256_cert "${next_dir}/cert.pem")" == "$(pubkey_sha256_key "${next_dir}/key.pem")" ]]
+  ); then
+    cleanup_failed
+    echo "${svc}: failed to issue and validate new certificate" >&2
+    return 1
+  fi
+
+  ln -sfn "$next_dir" "$current_link"
+  if ! (systemctl reload "$svc" && verify_service "$svc" "$port" "$health_path" "$first_dns" "${next_dir}/cert.pem"); then
+    echo "${svc}: new certificate failed activation; restoring ${prev_dir}" >&2
+    ln -sfn "$prev_dir" "$current_link"
+    systemctl reload "$svc"
+    verify_service "$svc" "$port" "$health_path" "$first_dns" "${prev_dir}/cert.pem"
+    rm -rf "$next_dir"
+    return 1
+  fi
+
+  # Retain only the current and preceding generations for rollback.
+  local dir
+  for dir in "${pki_dir}"/issued-*; do
+    [[ -d "$dir" ]] || continue
+    if [[ "$dir" != "$next_dir" && "$dir" != "$prev_dir" ]]; then
+      rm -rf "$dir"
+    fi
+  done
+
+  echo "${svc}: renewed and verified (${next_dir})"
+}
+
+renew_service() {
+  local svc="$1" port="$2" health_path="$3"
+  shift 3
+  local dns_names=("$@")
+  local first_dns="${dns_names[0]}"
+  local pki_dir="/etc/cluster-pki/${svc}"
+  local current_link="${pki_dir}/current"
+  local owner group prev_dir
+
+  systemctl is-active --quiet "$svc"
+
+  owner="$(systemctl show "$svc" --property=User --value)"
+  owner="${owner:-root}"
+  group="$(systemctl show "$svc" --property=Group --value)"
+  group="${group:-$(id -gn "$owner")}"
+
+  chown "root:${group}" "$pki_dir"
+  chmod 0750 "$pki_dir"
+
+  if [[ ! -L "$current_link" ]]; then
+    echo "${svc}: ${current_link} is missing or not a symlink" >&2
+    return 1
+  fi
+  prev_dir="$(readlink "$current_link")"
+
+  if [[ "$(pubkey_sha256_cert "${current_link}/cert.pem")" != "$(pubkey_sha256_key "${current_link}/key.pem")" ]]; then
+    echo "${svc}: active certificate and private key do not match" >&2
+    return 1
+  fi
+
+  if [[ "$svc" == "vault" ]]; then
+    check_vault_registration
+  fi
+
+  if [[ "$FORCE" -eq 1 ]] || ! openssl x509 -in "${current_link}/cert.pem" -noout -checkend "$RENEW_THRESHOLD_SECONDS" >/dev/null 2>&1; then
+    issue_and_activate "$svc" "$port" "$health_path" "$owner" "$group" "$prev_dir" "${dns_names[@]}"
+  else
+    local expected_fp served_fp=""
+    expected_fp="$(cert_sha256 "${current_link}/cert.pem")"
+    served_fp="$(served_cert_sha256 "$port" "$first_dns" 2>/dev/null || true)"
+    if [[ "$served_fp" != "$expected_fp" ]]; then
+      systemctl reload "$svc"
+    fi
+    verify_service "$svc" "$port" "$health_path" "$first_dns" "${current_link}/cert.pem"
+    echo "${svc}: certificate valid and verified"
+  fi
+}
+
+# Require the existing CA to outlive the next 90-day certificate.
+openssl x509 -in "$CA_CERT" -noout -checkend "$CA_MIN_SECONDS" >/dev/null
+
+chown root:root "$CA_KEY"
+chmod 0600 "$CA_KEY"
+
+if [[ ! -f "$TRUST_CERT" ]] || ! cmp -s "$CA_CERT" "$TRUST_CERT"; then
+  install -o root -g root -m 0644 "$CA_CERT" "$TRUST_CERT"
+  update-ca-certificates
+fi
+
+renew_service nomad 4646 /v1/status/leader \
+  server.global.nomad \
+  client.global.nomad \
+  nomad.service.consul \
+  nomad-servers.service.consul \
+  nomad-clients.service.consul \
+  localhost
+
+renew_service vault 8200 /v1/sys/health \
+  vault.service.consul \
+  vault.service.dc1.consul \
+  localhost

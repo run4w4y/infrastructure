@@ -10,10 +10,10 @@ resource "minio_iam_user" "cv_registry" {
   name = local.cv_registry_username
 }
 
-resource "minio_iam_user" "cv_pdf_worker" {
-  name = local.cv_pdf_worker_username
+resource "minio_iam_user" "media_upload" {
+  name = local.media_upload_username
 }
 
-resource "minio_iam_user" "cv_facts_publisher" {
-  name = local.cv_facts_publisher_username
+resource "minio_iam_user" "backup" {
+  name = local.backup_username
 }

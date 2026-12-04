@@ -1,0 +1,194 @@
+job "hysteria" {
+  datacenters = ["dc1"]
+  type        = "service"
+
+  group "hysteria" {
+    count = ${count}
+
+    volume "hysteria-acme" {
+      type   = "host"
+      source = "${volume_source}"
+    }
+
+    network {
+      mode = "host"
+
+      port "hysteria" {
+        static           = ${port}
+        ignore_collision = true
+      }
+
+      port "health" {
+        static = ${health_port}
+      }
+    }
+
+    task "hysteria" {
+      driver = "docker"
+      user   = "65534"
+
+      vault {}
+
+      volume_mount {
+        volume      = "hysteria-acme"
+        destination = "/var/lib/hysteria/acme"
+        read_only   = false
+      }
+
+      template {
+        destination = "secrets/hysteria.yaml"
+        change_mode = "restart"
+        perms       = "0400"
+        uid         = 65534
+        gid         = 65534
+
+        data = <<EOH
+listen: :${port}
+
+acme:
+  domains:
+    - ${hostname}
+  email: ${acme_email}
+  ca: letsencrypt
+  dir: /var/lib/hysteria/acme
+  type: dns
+  dns:
+    name: cloudflare
+    config:
+{{ with secret "secret/data/hysteria/acme" }}
+      cloudflare_api_token: {{ .Data.data.cloudflare_api_token | toJSON }}
+{{ end }}
+
+auth:
+  type: password
+{{ with secret "secret/data/hysteria/runtime" }}
+  password: {{ .Data.data.password | toJSON }}
+{{ end }}
+
+obfs:
+  type: salamander
+  salamander:
+{{ with secret "secret/data/hysteria/runtime" }}
+    password: {{ .Data.data.obfs_password | toJSON }}
+{{ end }}
+
+resolver:
+  type: udp
+  udp:
+    addr: 1.1.1.1:53
+    timeout: 4s
+
+acl:
+  inline:
+    - reject(localhost)
+    - reject(suffix:consul)
+    - reject(suffix:local)
+    - reject(suffix:internal)
+    - reject({{ env "attr.unique.network.ip-address" }}/32)
+    - reject(0.0.0.0/8)
+    - reject(127.0.0.0/8)
+    - reject(::1/128)
+    - reject(10.0.0.0/8)
+    - reject(100.64.0.0/10)
+    - reject(172.16.0.0/12)
+    - reject(192.168.0.0/16)
+    - reject(169.254.0.0/16)
+    - reject(fc00::/7)
+    - reject(fe80::/10)
+    - direct(all)
+
+congestion:
+  type: bbr
+  bbrProfile: standard
+
+disableUDP: false
+udpIdleTimeout: 60s
+
+masquerade:
+  type: string
+  listenHTTPS: 127.0.0.1:${health_port}
+  string:
+    content: ok
+    headers:
+      content-type: text/plain
+    statusCode: 200
+EOH
+      }
+
+      env {
+        HYSTERIA_DISABLE_UPDATE_CHECK = "1"
+        HYSTERIA_LOG_FORMAT           = "json"
+        HYSTERIA_LOG_LEVEL            = "info"
+      }
+
+      config {
+        image           = "${image}"
+        force_pull      = false
+        network_mode    = "host"
+        args            = ["server", "-c", "/secrets/hysteria.yaml"]
+        init            = true
+        readonly_rootfs = true
+        cap_drop        = ["ALL"]
+        security_opt    = ["no-new-privileges"]
+        pids_limit      = 128
+
+        mount {
+          type     = "tmpfs"
+          target   = "/tmp"
+          readonly = false
+
+          tmpfs_options {
+            size = 16777216
+          }
+        }
+      }
+
+      resources {
+        cpu        = ${cpu}
+        memory     = ${memory}
+        memory_max = ${memory_max}
+      }
+
+      restart {
+        attempts = 10
+        interval = "5m"
+        delay    = "15s"
+        mode     = "delay"
+      }
+
+      kill_timeout = "30s"
+    }
+
+    service {
+      name    = "hysteria"
+      task    = "hysteria"
+      address = "127.0.0.1"
+      port    = "health"
+      tags    = ["traefik.enable=false"]
+
+      check {
+        name            = "hysteria-https"
+        type            = "http"
+        protocol        = "https"
+        tls_server_name = ${hostname}
+        path            = "/"
+        interval        = "30s"
+        timeout         = "5s"
+
+        check_restart {
+          limit = 3
+          grace = "120s"
+        }
+      }
+    }
+
+    update {
+      health_check       = "checks"
+      max_parallel       = 1
+      min_healthy_time   = "10s"
+      healthy_deadline   = "3m"
+      auto_revert        = true
+      canary             = 0
+    }
+  }
+}

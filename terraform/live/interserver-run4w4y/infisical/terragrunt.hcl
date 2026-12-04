@@ -1,3 +1,7 @@
+include "root" {
+  path = find_in_parent_folders("root.hcl")
+}
+
 terraform {
   source = "../../../modules/infisical"
 }
@@ -10,22 +14,3 @@ inputs = {
   cluster_ca_pem       = base64decode(get_env("CLUSTER_CA_BASE64"))
   environment_slug     = get_env("INFISICAL_ENV", "prod")
 }
-
-generate "backend" {
-  path      = "backend.tf"
-  if_exists = "overwrite"
-
-  contents = <<EOF
-terraform {
-  cloud {
-    organization = "${get_env("TF_CLOUD_ORGANIZATION")}"
-
-    workspaces {
-      project = "${get_env("TF_CLOUD_PROJECT")}"
-      name    = "interserver-run4w4y-infisical"
-    }
-  }
-}
-EOF
-}
-

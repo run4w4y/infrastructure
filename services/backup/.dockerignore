@@ -1,0 +1,4 @@
+# Keep build context minimal
+*.log
+*.tmp
+.DS_Store

@@ -1,0 +1,160 @@
+---
+- name: Configure host networking, firewall, and TLS certificate renewal
+  hosts: servers
+  become: true
+  gather_facts: false
+  force_handlers: true
+  tasks:
+    # Host sysctl (VPN UDP buffers and rootless port 443)
+    - name: Install VPN host networking sysctl settings
+      tags: [sysctl]
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../files/60-vpn-network.conf"
+        dest: /etc/sysctl.d/60-vpn-network.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload VPN sysctl settings
+
+    # Unified cluster nftables firewall
+    - name: Install validated cluster firewall rules
+      tags: [firewall]
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../files/cluster-firewall.nft"
+        dest: /etc/cluster-firewall.nft
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/sbin/nft --check --file %s
+      notify: Reload cluster firewall
+
+    - name: Install persistent cluster firewall service
+      tags: [firewall]
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../files/cluster-firewall.service"
+        dest: /etc/systemd/system/cluster-firewall.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload cluster firewall
+
+    - name: Ensure cluster firewall is enabled and active
+      tags: [firewall]
+      ansible.builtin.systemd_service:
+        name: cluster-firewall.service
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: Flush firewall reload before retiring superseded split firewall units
+      tags: [firewall]
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check superseded split firewall units
+      tags: [firewall]
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ item }}"
+      loop:
+        - cluster-mesh-guard.service
+        - cluster-admin-firewall.service
+      register: retired_firewall_units
+
+    - name: Stop and disable superseded split firewall units
+      tags: [firewall]
+      ansible.builtin.systemd_service:
+        name: "{{ item.item }}"
+        enabled: false
+        state: stopped
+      loop: "{{ retired_firewall_units.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.exists
+
+    - name: Remove superseded split firewall unit and nftables files
+      tags: [firewall]
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/cluster-mesh-guard.service
+        - /etc/cluster-mesh-guard.nft
+        - /etc/systemd/system/cluster-admin-firewall.service
+        - /etc/cluster-admin.nft
+      notify: Reload systemd daemon
+
+    - name: Destroy superseded split nftables tables if present
+      tags: [firewall]
+      ansible.builtin.command:
+        argv: [/usr/sbin/nft, destroy, table, inet, "{{ item }}"]
+      loop:
+        - cluster_mesh_guard
+        - cluster_admin
+      changed_when: false
+
+    # Daily Nomad & Vault certificate renewal
+    - name: Install cluster certificate renewal script
+      tags: [certificates]
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../files/renew-cluster-certs"
+        dest: /usr/local/sbin/renew-cluster-certs
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install certificate renewal systemd service
+      tags: [certificates]
+      ansible.builtin.template:
+        src: cluster-certificates.service.j2
+        dest: /etc/systemd/system/cluster-certificates.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install daily certificate renewal timer
+      tags: [certificates]
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../files/cluster-certificates.timer"
+        dest: /etc/systemd/system/cluster-certificates.timer
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Run and verify cluster certificate renewal service
+      tags: [certificates]
+      ansible.builtin.systemd_service:
+        name: cluster-certificates.service
+        daemon_reload: true
+        state: started
+
+    - name: Keep daily certificate renewal timer enabled
+      tags: [certificates]
+      ansible.builtin.systemd_service:
+        name: cluster-certificates.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: Remove retired local-Ansible certificate renewal directories
+      tags: [certificates]
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/ansible/cluster-certificates
+        - /opt/cluster-certificates
+
+  handlers:
+    - name: Reload VPN sysctl settings
+      ansible.builtin.command:
+        argv: [/usr/sbin/sysctl, --load, /etc/sysctl.d/60-vpn-network.conf]
+      changed_when: true
+
+    - name: Reload cluster firewall
+      ansible.builtin.systemd_service:
+        name: cluster-firewall.service
+        daemon_reload: true
+        state: reloaded
+
+    - name: Reload systemd daemon
+      ansible.builtin.systemd_service:
+        daemon_reload: true

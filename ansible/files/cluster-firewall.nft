@@ -1,0 +1,43 @@
+#!/usr/sbin/nft -f
+
+# Replace only this table. Docker and Nomad manage their own tables.
+destroy table inet cluster_firewall
+
+table inet cluster_firewall {
+    counter udp_dns { }
+    counter udp_nomad_serf { }
+    counter udp_consul_lan { }
+    counter udp_consul_wan { }
+    counter udp_consul_dns { }
+
+    # Run before Docker/Nomad destination NAT (priority -100), covering IPv4 and IPv6.
+    chain prerouting {
+        type filter hook prerouting priority -110; policy accept;
+
+        iifname "eth0" ct direction original tcp dport { 53, 4647, 4648, 8201, 8300, 8301, 8302, 8500, 8501, 8502, 8503, 8600, 20000-32000 } counter drop
+        iifname "eth0" ct direction original udp dport 53 counter name udp_dns drop
+        iifname "eth0" ct direction original udp dport 4648 counter name udp_nomad_serf drop
+        iifname "eth0" ct direction original udp dport 8301 counter name udp_consul_lan drop
+        iifname "eth0" ct direction original udp dport 8302 counter name udp_consul_wan drop
+        iifname "eth0" ct direction original udp dport 8600 counter name udp_consul_dns drop
+    }
+
+    chain input {
+        type filter hook input priority -10; policy accept;
+
+        iifname "lo" accept
+
+        # Allocations need discovery and native APIs. Keep legacy Consul HTTP
+        # private until its remaining consumers migrate to HTTPS.
+        iifname "nomad" tcp dport { 53, 4646, 8200, 8500, 8501, 8503, 8600 } accept
+        iifname "nomad" udp dport { 53, 8600 } accept
+
+        # Local Docker bridge needs DNS and verified native APIs, not cluster RPC.
+        iifname "docker0" tcp dport { 53, 4646, 8200, 8501, 8503, 8600 } accept
+        iifname "docker0" udp dport { 53, 8600 } accept
+
+        # Native administrative APIs, cluster RPC, gossip, and internal DNS.
+        tcp dport { 53, 4646, 4647, 4648, 8200, 8201, 8300, 8301, 8302, 8500, 8501, 8502, 8503, 8600 } counter drop
+        udp dport { 53, 4648, 8301, 8302, 8600 } counter drop
+    }
+}
