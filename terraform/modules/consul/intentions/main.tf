@@ -61,8 +61,3 @@ resource "consul_config_entry" "paseo_relay_defaults" {
     TransparentProxy = {}
   })
 }
-
-output "service_intention_names" {
-  description = "Destination services managed by Consul service-intentions config entries."
-  value       = toset(keys(local.service_intentions))
-}
