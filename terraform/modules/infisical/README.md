@@ -23,5 +23,7 @@ identities.
 
 Each CI repository receives a dedicated Infisical project and GitHub OIDC
 identity with the built-in `Viewer` role scoped strictly to that project.
-Downstream modules (`cloudflare`, `nomad`) publish only that repository's
-Access service credential and scoped `NOMAD_TOKEN` into its CI project root.
+This module publishes `NOMAD_ADDR` into each CI project (plus `GHCR_PULL_TOKEN`
+into `infrastructure` when populated), while downstream modules (`cloudflare`,
+`nomad`) publish each repository's Access service credential and scoped
+`NOMAD_TOKEN`.

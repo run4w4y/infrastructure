@@ -1,9 +1,11 @@
-job "ente-web" {
-  datacenters = ["dc1"]
+[[- $primaryDomain := var "primary_domain" . -]]
+[[- $apps := var "apps" . -]]
+job [[ var "job_name" . | quote ]] {
+  datacenters = [[ var "datacenters" . | toJson ]]
   type        = "service"
 
   group "ente-web" {
-    count = ${count}
+    count = [[ var "count" . ]]
 
     network {
       mode = "bridge"
@@ -11,12 +13,12 @@ job "ente-web" {
       port "gateway" {
         to = 3005
       }
-%{ for app in apps ~}
+[[- range $app := $apps ]]
 
-      port "${app.name}" {
-        to = ${app.port}
+      port [[ $app.name | quote ]] {
+        to = [[ $app.port ]]
       }
-%{ endfor ~}
+[[- end ]]
     }
 
     service {
@@ -27,11 +29,11 @@ job "ente-web" {
       tags = [
         "traefik.enable=true",
         "traefik.consulcatalog.connect=true",
-%{ for app in apps ~}
-        "traefik.http.routers.ente-web-${app.name}.rule=Host(`${app.subdomain}.${primary_domain}`)",
-        "traefik.http.routers.ente-web-${app.name}.entrypoints=web",
-        "traefik.http.routers.ente-web-${app.name}.service=ente-web",
-%{ endfor ~}
+[[- range $app := $apps ]]
+        "traefik.http.routers.ente-web-[[ $app.name ]].rule=Host(`[[ $app.subdomain ]].[[ $primaryDomain ]]`)",
+        "traefik.http.routers.ente-web-[[ $app.name ]].entrypoints=web",
+        "traefik.http.routers.ente-web-[[ $app.name ]].service=ente-web",
+[[- end ]]
       ]
 
       check {
@@ -49,9 +51,9 @@ job "ente-web" {
         sidecar_service {}
         sidecar_task {
           resources {
-            cpu        = ${sidecar_cpu}
-            memory     = ${sidecar_memory}
-            memory_max = ${sidecar_memory_max}
+            cpu        = [[ var "sidecar_cpu" . ]]
+            memory     = [[ var "sidecar_memory" . ]]
+            memory_max = [[ var "sidecar_memory_max" . ]]
           }
         }
       }
@@ -80,7 +82,7 @@ job "ente-web" {
       }
 
       config {
-        image   = "${gateway_image}"
+        image   = [[ var "gateway_image" . | quote ]]
         command = "nginx"
         args    = ["-c", "/local/nginx.conf", "-g", "daemon off;"]
       }
@@ -112,40 +114,40 @@ http {
     location = /healthz { return 200 "ok\n"; }
     location / { return 421; }
   }
-%{ for app in apps ~}
-  upstream ${app.name} {
-    server 127.0.0.1:${app.port};
+[[- range $app := $apps ]]
+  upstream [[ $app.name ]] {
+    server 127.0.0.1:[[ $app.port ]];
     keepalive 2;
   }
   server {
     listen 3005;
-    server_name ${app.subdomain}.${primary_domain};
-    location / { proxy_pass http://${app.name}; }
+    server_name [[ $app.subdomain ]].[[ $primaryDomain ]];
+    location / { proxy_pass http://[[ $app.name ]]; }
   }
-%{ endfor ~}
+[[- end ]]
 }
 EOH
       }
 
       resources {
-        cpu    = ${gateway_cpu}
-        memory = ${gateway_memory}
+        cpu    = [[ var "gateway_cpu" . ]]
+        memory = [[ var "gateway_memory" . ]]
       }
     }
-%{ for app in apps ~}
+[[- range $app := $apps ]]
 
-    task "ente-web-${app.name}" {
+    task "ente-web-[[ $app.name ]]" {
       driver = "docker"
 
       service {
-        name = "ente-web-${app.name}"
-        port = "${app.name}"
+        name = "ente-web-[[ $app.name ]]"
+        port = [[ $app.name | quote ]]
         tags = ["traefik.enable=false"]
 
         check {
-          name     = "ente-web-${app.name}-http"
+          name     = "ente-web-[[ $app.name ]]-http"
           type     = "http"
-          path     = "${app.health_path}"
+          path     = [[ $app.health_path | quote ]]
           interval = "15s"
           timeout  = "3s"
 
@@ -157,20 +159,20 @@ EOH
       }
 
       config {
-        image   = "${image}"
+        [[ template "docker_image_config" $ ]]
         command = "/usr/local/bin/serve"
         args = [
-          "/app/${app.serve_dir}",
-          "-l", "tcp://0.0.0.0:${app.port}"
+          "/app/[[ $app.serve_dir ]]",
+          "-l", "tcp://0.0.0.0:[[ $app.port ]]"
         ]
       }
 
       resources {
-        cpu    = ${cpu}
-        memory = ${memory}
+        cpu    = [[ var "cpu" $ ]]
+        memory = [[ var "memory" $ ]]
       }
     }
-%{ endfor ~}
+[[- end ]]
 
     restart {
       attempts = 10

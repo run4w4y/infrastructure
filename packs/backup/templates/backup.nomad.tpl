@@ -1,11 +1,23 @@
-job "backup" {
-  datacenters = ["dc1"]
+[[- $profiles := var "profiles" . -]]
+[[- $remoteBasePath := var "remote_base_path" . -]]
+[[- $needsPostgres := false -]]
+[[- $needsMinio := false -]]
+[[- $needsConsulSnapshot := false -]]
+[[- $manifest := list -]]
+[[- range $p := $profiles -]]
+  [[- if gt (len $p.postgres_databases) 0 -]][[- $needsPostgres = true -]][[- end -]]
+  [[- if gt (len $p.minio_buckets) 0 -]][[- $needsMinio = true -]][[- end -]]
+  [[- if $p.include_consul_snapshot -]][[- $needsConsulSnapshot = true -]][[- end -]]
+  [[- $manifest = append $manifest (dict "name" $p.name "config" (printf "/secrets/profiles/%s.toml" $p.name) "remote" (printf "gdrive:%s/%s" $remoteBasePath $p.remote_subpath) "check_read_data_subset" $p.check_read_data_subset) -]]
+[[- end -]]
+job [[ var "job_name" . | quote ]] {
+  datacenters = [[ var "datacenters" . | toJson ]]
   type        = "batch"
 
   periodic {
-    cron             = "${cron}"
+    cron             = [[ var "cron" . | quote ]]
     prohibit_overlap = true
-    time_zone        = "${time_zone}"
+    time_zone        = [[ var "time_zone" . | quote ]]
   }
 
   group "backup" {
@@ -13,10 +25,16 @@ job "backup" {
 
     network {
       mode = "bridge"
+[[- if $needsConsulSnapshot ]]
+
+      dns {
+        servers = [[ var "consul_dns_servers" . | toJson ]]
+      }
+[[- end ]]
     }
 
     ephemeral_disk {
-      size = ${ephemeral_disk_mb}
+      size = [[ var "ephemeral_disk_mb" . ]]
     }
 
     restart {
@@ -30,7 +48,7 @@ job "backup" {
       attempts  = 0
       unlimited = false
     }
-%{ if needs_minio || needs_postgres ~}
+[[- if or $needsMinio $needsPostgres ]]
 
     service {
       name = "backup"
@@ -38,31 +56,31 @@ job "backup" {
       connect {
         sidecar_service {
           proxy {
-%{ if needs_minio ~}
+[[- if $needsMinio ]]
             upstreams {
               destination_name = "minio-api"
               local_bind_port  = 9000
             }
-%{ endif ~}
-%{ if needs_postgres ~}
+[[- end ]]
+[[- if $needsPostgres ]]
             upstreams {
               destination_name = "postgres"
               local_bind_port  = 5432
             }
-%{ endif ~}
+[[- end ]]
           }
         }
 
         sidecar_task {
           resources {
-            cpu        = ${sidecar_cpu}
-            memory     = ${sidecar_memory}
-            memory_max = ${sidecar_memory_max}
+            cpu        = [[ var "sidecar_cpu" . ]]
+            memory     = [[ var "sidecar_memory" . ]]
+            memory_max = [[ var "sidecar_memory_max" . ]]
           }
         }
       }
     }
-%{ endif ~}
+[[- end ]]
 
     task "backup" {
       leader = true
@@ -72,7 +90,7 @@ job "backup" {
       vault {
         change_mode = "noop"
       }
-%{ if needs_consul_snapshot ~}
+[[- if $needsConsulSnapshot ]]
 
       identity {
         name        = "consul_backup"
@@ -81,22 +99,19 @@ job "backup" {
         file        = true
         change_mode = "noop"
       }
-%{ endif ~}
+[[- end ]]
 
       config {
-        image           = "${image}"
+        [[ template "docker_image_config" . ]]
         force_pull      = false
         readonly_rootfs = true
         cap_drop        = ["ALL"]
         security_opt    = ["no-new-privileges"]
         pids_limit      = 128
-%{ if docker_auth_password != "" ~}
 
-        auth {
-          username = ${jsonencode(docker_auth_username)}
-          password = ${jsonencode(docker_auth_password)}
-        }
-%{ endif ~}
+        volumes = [
+          "[[ var "cluster_ca_host_path" . ]]:/local/cluster-ca.pem:ro",
+        ]
 
         mount {
           type     = "tmpfs"
@@ -124,18 +139,6 @@ job "backup" {
       }
 
       template {
-        destination = "local/cluster-ca.pem"
-        change_mode = "noop"
-        perms       = "0444"
-        uid         = 65534
-        gid         = 65534
-
-        data = <<EOH
-${cluster_ca_pem}
-EOH
-      }
-
-      template {
         destination = "local/profiles.json"
         change_mode = "noop"
         perms       = "0444"
@@ -143,7 +146,7 @@ EOH
         gid         = 65534
 
         data = <<EOH
-${profiles_manifest_json}
+[[ $manifest | toJson ]]
 EOH
       }
 
@@ -178,7 +181,7 @@ token = {{ .Data.data.gdrive_token }}
 use_trash = false
 EOH
       }
-%{ if needs_postgres ~}
+[[- if $needsPostgres ]]
 
       template {
         destination = "secrets/postgres.env"
@@ -196,11 +199,11 @@ PGPASSWORD='{{ .Data.data.password }}'
 {{- end }}
 EOH
       }
-%{ endif ~}
-%{ for name in ordered_profile_names ~}
+[[- end ]]
+[[- range $p := $profiles ]]
 
       template {
-        destination = "secrets/profiles/${name}.toml"
+        destination = "secrets/profiles/[[ $p.name ]].toml"
         change_mode = "noop"
         perms       = "0400"
         uid         = 65534
@@ -211,74 +214,79 @@ EOH
 no-progress = true
 
 [repository]
-repository = "rclone:gdrive:${remote_base_path}/${profiles[name].remote_subpath}"
+repository = "rclone:gdrive:[[ $remoteBasePath ]]/[[ $p.remote_subpath ]]"
 password-file = "/secrets/rustic-password"
 
 [repository.options]
-rclone-command = "rclone serve restic --addr localhost:0 --config /secrets/rclone.conf --tpslimit ${rclone_tpslimit} --drive-chunk-size ${rclone_drive_chunk_size}"
+rclone-command = "rclone serve restic --addr localhost:0 --config /secrets/rclone.conf --tpslimit [[ var "rclone_tpslimit" $ ]] --drive-chunk-size [[ var "rclone_drive_chunk_size" $ ]]"
 
 [init]
-set-compression = ${profiles[name].compression}
-set-datapack-size = "${profiles[name].datapack_size}"
-set-treepack-size = "${profiles[name].treepack_size}"
+set-compression = [[ $p.compression ]]
+set-datapack-size = "[[ $p.datapack_size ]]"
+set-treepack-size = "[[ $p.treepack_size ]]"
 
 [backup]
-host = "${snapshot_host}"
+host = "[[ var "snapshot_host" $ ]]"
 
 [forget]
 group-by = "host,label,paths"
-keep-daily = ${profiles[name].keep_daily}
-keep-weekly = ${profiles[name].keep_weekly}
-keep-monthly = ${profiles[name].keep_monthly}
+keep-daily = [[ $p.keep_daily ]]
+keep-weekly = [[ $p.keep_weekly ]]
+keep-monthly = [[ $p.keep_monthly ]]
 prune = true
-%{ if profiles[name].include_consul_snapshot ~}
+[[- if $p.include_consul_snapshot ]]
 
-[[backup.snapshots]]
+[[ "[[backup.snapshots]]" ]]
+name = "consul-snapshot"
 sources = ["-"]
 label = "consul-snapshot"
 tags = ["consul", "vault"]
+force = true
 stdin-filename = "consul/snapshot.snap"
 stdin-command = "/usr/local/bin/backup-source consul-snapshot"
-%{ endif ~}
-%{ for db in profiles[name].postgres_databases ~}
+[[- end ]]
+[[- range $db := $p.postgres_databases ]]
 
-[[backup.snapshots]]
+[[ "[[backup.snapshots]]" ]]
+name = "postgres-[[ $db ]]"
 sources = ["-"]
-label = "postgres-${db}"
-tags = ["postgres", "db:${db}"]
-stdin-filename = "postgres/${db}.dump"
-stdin-command = "/usr/local/bin/backup-source postgres ${db}"
-%{ endfor ~}
-%{ if length(profiles[name].minio_buckets) > 0 ~}
+label = "postgres-[[ $db ]]"
+tags = ["postgres", "db:[[ $db ]]"]
+force = true
+stdin-filename = "postgres/[[ $db ]].dump"
+stdin-command = "/usr/local/bin/backup-source postgres [[ $db ]]"
+[[- end ]]
+[[- if gt (len $p.minio_buckets) 0 ]]
 {{- with secret "secret/data/backup/minio" }}
-%{ for bucket in profiles[name].minio_buckets ~}
+[[- range $bucket := $p.minio_buckets ]]
 
-[[backup.snapshots]]
+[[ "[[backup.snapshots]]" ]]
+name = "minio-[[ $bucket ]]"
 sources = ["opendal:s3"]
-label = "minio-${bucket}"
-tags = ["minio", "bucket:${bucket}"]
-as-path = "/minio/${bucket}"
+label = "minio-[[ $bucket ]]"
+tags = ["minio", "bucket:[[ $bucket ]]"]
+as-path = "/minio/[[ $bucket ]]"
 
 [backup.snapshots.options]
 endpoint = {{ .Data.data.endpoint | toJSON }}
-bucket = "${bucket}"
+bucket = "[[ $bucket ]]"
 region = {{ .Data.data.region | toJSON }}
 access_key_id = {{ .Data.data.access_key | toJSON }}
 secret_access_key = {{ .Data.data.secret_key | toJSON }}
 enable_virtual_host_style = "false"
 disable_config_load = "true"
 disable_ec2_metadata = "true"
-%{ endfor ~}
+[[- end ]]
 {{- end }}
-%{ endif ~}
+[[- end ]]
 EOH
       }
-%{ endfor ~}
+[[- end ]]
 
       resources {
-        cpu        = ${cpu}
-        memory     = ${memory}
-        memory_max = ${memory_max}
+        cpu        = [[ var "cpu" . ]]
+        memory     = [[ var "memory" . ]]
+        memory_max = [[ var "memory_max" . ]]
       }
 
       kill_timeout = "60s"

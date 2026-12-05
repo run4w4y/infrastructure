@@ -13,13 +13,14 @@ it stores no repositories, sessions, or credentials.
   `getpaseo/paseo-relay` Git revision and source hash.
 - `services/paseo-relay/Dockerfile` — builds the release image from pinned
   Elixir and Debian base image digests.
-- `.github/workflows/build-paseo-relay.yml` — builds and pushes
-  `ghcr.io/<owner>/paseo-relay:<rev>@sha256:<digest>` on changes to
-  `services/paseo-relay/**` or manual `workflow_dispatch`.
-- `terraform/modules/nomad/jobs/paseo-relay/` — Nomad job module and template.
-- `terraform/live/interserver-run4w4y/nomad/jobs/paseo_relay.hcl` — live image
-  pin and routed hostnames (`paseo.<domain>` and compatibility alias
-  `relay.<domain>`).
+- `.github/workflows/build-paseo-relay.yml` — builds, pushes
+  `ghcr.io/<owner>/paseo-relay:<rev>@sha256:<digest>`, and deploys the
+  `paseo-relay` Nomad Pack on changes to `services/paseo-relay/**`,
+  `packs/paseo-relay/**`, `pack_vars/interserver-run4w4y/paseo-relay.hcl`, or
+  manual `workflow_dispatch`.
+- `packs/paseo-relay/` — Nomad Pack metadata, variables, and job template.
+- `pack_vars/interserver-run4w4y/paseo-relay.hcl` — environment pack variables
+  (routed hostname `paseo.<domain>` is supplied from CI secrets).
 - `terraform/modules/consul/intentions/main.tf` — Consul `service-defaults`
   (`Protocol = "http"`) and `service-intentions` permitting `traefik` to reach
   `paseo-relay`.
@@ -38,11 +39,11 @@ it stores no repositories, sessions, or credentials.
 ## Updating the relay image
 
 1. Update `services/paseo-relay/source.json` with the target upstream revision
-   and trigger `.github/workflows/build-paseo-relay.yml` (or push to `main`).
-2. Copy the digest-pinned `ghcr.io/.../paseo-relay:<rev>@sha256:<digest>` image
-   reference from the workflow summary into
-   `terraform/live/interserver-run4w4y/nomad/jobs/paseo_relay.hcl` (and update
-   `source_revision` if changed).
-3. Plan and apply `terraform/live/interserver-run4w4y/nomad`.
-4. Verify `https://paseo.<domain>/ready` returns healthy and check Consul/Nomad
+   and push to `main` (or trigger `.github/workflows/build-paseo-relay.yml` via
+   `workflow_dispatch`).
+2. The workflow builds the image, pins its exact `@sha256:<digest>`, and deploys
+   `packs/paseo-relay` via `.github/workflows/deploy-nomad-pack.yml` and
+   `run4w4y/cf-access-shim` (injecting private GHCR pull auth automatically when
+   `GHCR_PULL_TOKEN` is configured in Infisical).
+3. Verify `https://paseo.<domain>/ready` returns healthy and check Consul/Nomad
    allocation status.

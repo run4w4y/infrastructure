@@ -1,12 +1,18 @@
-name: Build ente-web image
+name: Build and deploy ente-web
 
 on:
   push:
     branches: ["main"]
     paths:
       - "ente/**"
+      - "packs/ente-web/**"
+      - "pack_vars/interserver-run4w4y/ente-web.hcl"
       - ".github/workflows/build-ente-web.yml"
   workflow_dispatch:
+
+concurrency:
+  group: deploy-ente-web
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -18,6 +24,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+
+    outputs:
+      docker_image_tag: ${{ steps.image.outputs.tag }}
 
     steps:
       - name: Checkout repository
@@ -52,16 +61,32 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Write pinned image reference to job summary
+      - name: Record digest-pinned image tag
+        id: image
         env:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          set -euo pipefail
+          tag="${GITHUB_SHA}@${IMAGE_DIGEST}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           {
             echo "### ente-web image published"
             echo ""
-            echo "Pinned reference for \`terraform/live/interserver-run4w4y/nomad/jobs/ente_web.hcl\`:"
-            echo ""
             echo '```text'
-            echo "${REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA}@${IMAGE_DIGEST}"
+            echo "${REGISTRY}/${IMAGE_NAME}:${tag}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: build-and-push
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-nomad-pack.yml
+    with:
+      pack: packs/ente-web
+      var-file: pack_vars/interserver-run4w4y/ente-web.hcl
+      docker-image-name: ${{ github.repository_owner }}/ente-web
+      docker-image-tag: ${{ needs.build-and-push.outputs.docker_image_tag }}
+      include-primary-domain: true
+    secrets: inherit

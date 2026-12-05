@@ -97,19 +97,20 @@ value.nomad_job_id == "traefik"
 EOF
 }
 
-# Cluster backup workload identity: least-privilege read-only Consul snapshot access.
+# Cluster backup workload identity: Consul snapshot access for Nomad job "backup".
+# Consul requires acl = "write" for /v1/snapshot because Raft snapshots include ACL data.
 # Nomad periodic children inherit the parent job ID ("backup") in nomad_job_id.
 
 resource "consul_acl_policy" "backup_policy" {
   name  = "backup"
   rules = <<EOF
-operator = "read"
+acl = "write"
 EOF
 }
 
 resource "consul_acl_role" "backup_role" {
   name        = "backup"
-  description = "Read-only Consul snapshot ACL role for the Nomad backup job"
+  description = "Consul snapshot ACL role for the Nomad backup job"
   policies    = [consul_acl_policy.backup_policy.id]
 }
 

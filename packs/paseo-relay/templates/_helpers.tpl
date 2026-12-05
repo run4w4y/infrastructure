@@ -1,0 +1,21 @@
+[[- define "docker_image_config" -]]
+[[- $registry := var "docker_image_registry_url" . | trimSuffix "/" -]]
+[[- $name := var "docker_image_name" . | trimPrefix "/" -]]
+[[- $tag := var "docker_image_tag" . -]]
+[[- $username := var "docker_image_username" . -]]
+[[- $password := var "docker_image_password" . -]]
+[[- $image := printf "%s/%s:%s" $registry $name $tag -]]
+[[- if hasPrefix "@" $tag -]]
+[[- $image = printf "%s/%s%s" $registry $name $tag -]]
+[[- end -]]
+image = [[ $image | toJson ]]
+[[- if ne $password "" ]]
+
+auth {
+[[- if ne $username "" ]]
+  username = [[ $username | toJson ]]
+[[- end ]]
+  password = [[ $password | toJson ]]
+}
+[[- end -]]
+[[- end -]]

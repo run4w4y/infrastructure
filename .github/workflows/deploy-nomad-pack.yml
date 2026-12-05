@@ -1,0 +1,97 @@
+name: Deploy Nomad Pack
+
+on:
+  workflow_call:
+    inputs:
+      pack:
+        description: Path to the Nomad Pack directory.
+        type: string
+        required: true
+      var-file:
+        description: Optional HCL variable file passed to nomad-pack run.
+        type: string
+        required: false
+        default: ""
+      docker-image-registry-url:
+        description: Docker registry URL.
+        type: string
+        required: false
+        default: "ghcr.io"
+      docker-image-name:
+        description: Docker image repository name.
+        type: string
+        required: false
+        default: ""
+      docker-image-tag:
+        description: Docker image tag (may include a @sha256:... digest pin).
+        type: string
+        required: false
+        default: ""
+      include-primary-domain:
+        description: Pass secrets.PUBLIC_BASE_DOMAIN as primary_domain.
+        type: boolean
+        required: false
+        default: false
+      extra-args:
+        description: Optional extra arguments passed to nomad-pack run.
+        type: string
+        required: false
+        default: ""
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup cf-access-shim
+        uses: run4w4y/cf-access-shim@258cbfc2bcff6f202b131eb0ed41cc1d391a643c # v0.1.0
+
+      - name: Fetch Nomad deployment credentials
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: oidc
+          identity-id: ${{ vars.INFISICAL_IDENTITY_ID }}
+          project-id: ${{ vars.INFISICAL_PROJECT_ID }}
+          env-slug: ${{ vars.INFISICAL_ENV }}
+          domain: ${{ vars.INFISICAL_HOST || 'https://app.infisical.com' }}
+          oidc-audience: https://github.com/run4w4y
+          secret-path: /
+          recursive: false
+          include-imports: false
+
+      - name: Export primary_domain variable
+        if: ${{ inputs.include-primary-domain }}
+        env:
+          PRIMARY_DOMAIN: ${{ secrets.PUBLIC_BASE_DOMAIN }}
+        run: echo "NOMAD_PACK_VAR_primary_domain=${PRIMARY_DOMAIN}" >> "$GITHUB_ENV"
+
+      - name: Deploy Nomad Pack
+        env:
+          NOMAD_ADDR: ${{ env.NOMAD_ADDR || format('https://nomad.{0}', secrets.PUBLIC_BASE_DOMAIN) }}
+          NOMAD_PACK_VERSION: "0.4.2"
+          NOMAD_PACK_SHA256: "58399149a2b3944d17294fb5c98b30cd02fc9fd1f8d5275713be3dbc5345bfb4"
+          INPUT_PACK: ${{ inputs.pack }}
+          INPUT_VAR_FILE: ${{ inputs.var-file }}
+          INPUT_EXTRA_ARGS: ${{ inputs.extra-args }}
+          NOMAD_PACK_VAR_docker_image_registry_url: ${{ inputs.docker-image-registry-url }}
+          NOMAD_PACK_VAR_docker_image_name: ${{ inputs.docker-image-name }}
+          NOMAD_PACK_VAR_docker_image_tag: ${{ inputs.docker-image-tag }}
+          NOMAD_PACK_VAR_docker_image_username: ${{ env.GHCR_PULL_TOKEN != '' && env.GHCR_PULL_TOKEN != 'TODO_FILL_ME' && github.repository_owner || '' }}
+          NOMAD_PACK_VAR_docker_image_password: ${{ env.GHCR_PULL_TOKEN != '' && env.GHCR_PULL_TOKEN != 'TODO_FILL_ME' && env.GHCR_PULL_TOKEN || '' }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d "${RUNNER_TEMP:-/tmp}/nomad-pack.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL "https://releases.hashicorp.com/nomad-pack/${NOMAD_PACK_VERSION}/nomad-pack_${NOMAD_PACK_VERSION}_linux_amd64.zip" -o "$tmp/np.zip"
+          printf '%s  %s\n' "$NOMAD_PACK_SHA256" "$tmp/np.zip" | sha256sum -c -
+          unzip -q "$tmp/np.zip" nomad-pack -d "$tmp" && chmod +x "$tmp/nomad-pack"
+          args=(run "$INPUT_PACK")
+          [[ -n "$INPUT_VAR_FILE" ]] && args+=(--var-file "$INPUT_VAR_FILE")
+          read -r -d '' -a extra <<< "$INPUT_EXTRA_ARGS" || true
+          VAULT_ADDR="" CONSUL_HTTP_ADDR="" cf-access-shim -- "$tmp/nomad-pack" "${args[@]}" "${extra[@]}"

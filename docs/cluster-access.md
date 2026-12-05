@@ -44,12 +44,48 @@ must include both the Access headers (`CF-Access-Client-Id`,
 `CF-Access-Client-Secret`) and the service's native auth header (`X-Nomad-Token`,
 `X-Consul-Token`, or `X-Vault-Token`).
 
-## CI credentials
+### Local CLI proxy (`cf-access-shim`)
+
+The Nix dev shell (`flake.nix`, `nix/hashicorp.nix`) pulls in
+[`run4w4y/cf-access-shim`](https://github.com/run4w4y/cf-access-shim) and wraps
+`nomad`, `nomad-pack`, `vault`, and `consul` so that whenever
+`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, and a non-loopback `*_ADDR`
+are set (such as inside `terraform/live/interserver-run4w4y` via direnv),
+commands transparently run through an ephemeral loopback `cf-access-shim` that
+attaches the Cloudflare Access headers and exits when the command finishes:
+
+```sh
+# Works directly when /terraform env vars are loaded
+nomad status
+nomad-pack status
+vault status
+consul members
+
+# Bypass the automatic wrapper if needed
+CF_ACCESS_SHIM_DISABLE=1 nomad status
+
+# Or invoke cf-access-shim directly (e.g. for curl or fixed foreground ports 14646 / 18200 / 18501)
+cf-access-shim -- curl -fsS -H "X-Nomad-Token: $NOMAD_TOKEN" "$NOMAD_ADDR/v1/status/leader"
+cf-access-shim
+```
+
+## CI credentials & Nomad Access proxy
 
 Each deploying repository has an isolated Infisical project populated by
 Terraform (`infisical`, `cloudflare`, `nomad`) with only its Access service
-credential and a scoped `NOMAD_TOKEN`. GitHub Actions authenticates to Infisical
-via OIDC with the Viewer role restricted to that repository's exact subject.
+credential, `NOMAD_ADDR`, a scoped `NOMAD_TOKEN`, and (for `infrastructure`) an
+optional `GHCR_PULL_TOKEN` when populated in `/terraform`. GitHub Actions
+authenticates to Infisical via OIDC with the Viewer role restricted to that
+repository's exact subject.
+
+Deploy jobs call `.github/workflows/deploy-nomad-pack.yml`, which uses
+`Infisical/secrets-action` and
+[`run4w4y/cf-access-shim`](https://github.com/run4w4y/cf-access-shim) to
+download and verify `nomad-pack` and run `nomad-pack run` through an ephemeral
+loopback proxy with automatic teardown, passing pack variables via native
+`NOMAD_PACK_VAR_*` environment variables and `--var-file` / `extra-args`.
+External repositories (such as `run4w4y/cv`) can use `run4w4y/cf-access-shim`
+directly as a GitHub Action and Nix flake input.
 
 ## Automated certificate renewal
 
@@ -90,6 +126,7 @@ and MinIO buckets, see [Cluster backups](backup.md).
 | Component | Version |
 | --- | --- |
 | Nomad | `2.0.7` |
+| Nomad Pack | `0.4.2` |
 | Consul | `2.0.4` |
 | Vault | `2.2.0` |
 | Traefik | `3.7.15` |

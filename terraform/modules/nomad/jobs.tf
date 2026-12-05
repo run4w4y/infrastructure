@@ -8,16 +8,6 @@ variable "connect_sidecar" {
   default = {}
 }
 
-variable "ghcr_pull" {
-  description = "Optional GHCR pull credentials for private container images."
-  type = object({
-    username = optional(string, "run4w4y")
-    token    = optional(string, "")
-  })
-  sensitive = true
-  default   = {}
-}
-
 # MinIO
 
 variable "minio" {
@@ -298,121 +288,31 @@ module "ente_museum" {
   sidecar_memory_max = var.connect_sidecar.memory_max
 }
 
-# Ente Web
+# CI-deployed Nomad Pack jobs (ente-web, paseo-relay, backup).
+# Release Terraform state ownership without stopping the running jobs so
+# Nomad Pack can adopt them in place with --deploy-override. Remove these
+# blocks after applying the state hand-off.
 
-variable "ente_web" {
-  description = "Ente web applications job configuration."
-  type = object({
-    image          = string
-    gateway_image  = optional(string, "nginx@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5")
-    primary_domain = string
-    count          = optional(number, 1)
-    cpu            = optional(number, 20)
-    memory         = optional(number, 128)
-    gateway_cpu    = optional(number, 20)
-    gateway_memory = optional(number, 32)
-  })
+removed {
+  from = module.ente_web.nomad_job.ente_web
+
+  lifecycle {
+    destroy = false
+  }
 }
 
-module "ente_web" {
-  source = "./jobs/ente-web"
+removed {
+  from = module.paseo_relay.nomad_job.paseo_relay
 
-  image              = var.ente_web.image
-  gateway_image      = var.ente_web.gateway_image
-  primary_domain     = var.ente_web.primary_domain
-  group_count        = var.ente_web.count
-  cpu                = var.ente_web.cpu
-  memory             = var.ente_web.memory
-  gateway_cpu        = var.ente_web.gateway_cpu
-  gateway_memory     = var.ente_web.gateway_memory
-  sidecar_cpu        = var.connect_sidecar.cpu
-  sidecar_memory     = var.connect_sidecar.memory
-  sidecar_memory_max = var.connect_sidecar.memory_max
+  lifecycle {
+    destroy = false
+  }
 }
 
-# Paseo Relay
+removed {
+  from = module.backup[0].nomad_job.backup_job
 
-variable "paseo_relay" {
-  description = "Native Paseo relay job configuration."
-  type = object({
-    image           = string
-    hostnames       = list(string)
-    subdomain       = optional(string, "paseo")
-    source_revision = optional(string, "51960c8a6f0b885dc26a090a967728ea086c801e")
-  })
-}
-
-moved {
-  from = nomad_job.paseo_relay
-  to   = module.paseo_relay.nomad_job.paseo_relay
-}
-
-module "paseo_relay" {
-  source = "./jobs/paseo-relay"
-
-  image                = var.paseo_relay.image
-  hostnames            = var.paseo_relay.hostnames
-  subdomain            = var.paseo_relay.subdomain
-  source_revision      = var.paseo_relay.source_revision
-  docker_auth_username = var.ghcr_pull.username
-  docker_auth_password = var.ghcr_pull.token
-}
-
-# Periodic cluster backups
-
-variable "backup" {
-  description = "Periodic rustic + rclone cluster backup job configuration."
-  type = object({
-    enabled                 = optional(bool, false)
-    image                   = optional(string, "")
-    cron                    = optional(string, "0 3 * * *")
-    time_zone               = optional(string, "UTC")
-    snapshot_host           = optional(string, "cluster")
-    remote_base_path        = optional(string, "cluster-backups")
-    rclone_tpslimit         = optional(number, 4)
-    rclone_drive_chunk_size = optional(string, "64M")
-    cpu                     = optional(number, 300)
-    memory                  = optional(number, 256)
-    memory_max              = optional(number, 768)
-    ephemeral_disk_mb       = optional(number, 512)
-    profiles = optional(map(object({
-      order                   = optional(number, 50)
-      remote_subpath          = string
-      compression             = number
-      datapack_size           = optional(string, "32 MiB")
-      treepack_size           = optional(string, "4 MiB")
-      keep_daily              = number
-      keep_weekly             = number
-      keep_monthly            = number
-      include_consul_snapshot = optional(bool, false)
-      postgres_databases      = optional(list(string), [])
-      minio_buckets           = optional(list(string), [])
-      check_read_data_subset  = optional(string, "1%")
-    })), {})
-  })
-  default = {}
-}
-
-module "backup" {
-  count  = var.backup.enabled ? 1 : 0
-  source = "./jobs/backup"
-
-  image                   = var.backup.image
-  docker_auth_username    = var.ghcr_pull.username
-  docker_auth_password    = var.ghcr_pull.token
-  cron                    = var.backup.cron
-  time_zone               = var.backup.time_zone
-  snapshot_host           = var.backup.snapshot_host
-  remote_base_path        = var.backup.remote_base_path
-  rclone_tpslimit         = var.backup.rclone_tpslimit
-  rclone_drive_chunk_size = var.backup.rclone_drive_chunk_size
-  cluster_ca_pem          = var.cluster_ca_pem
-  cpu                     = var.backup.cpu
-  memory                  = var.backup.memory
-  memory_max              = var.backup.memory_max
-  ephemeral_disk_mb       = var.backup.ephemeral_disk_mb
-  sidecar_cpu             = var.connect_sidecar.cpu
-  sidecar_memory          = var.connect_sidecar.memory
-  sidecar_memory_max      = var.connect_sidecar.memory_max
-  profiles                = var.backup.profiles
+  lifecycle {
+    destroy = false
+  }
 }

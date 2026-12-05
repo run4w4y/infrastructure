@@ -6,6 +6,13 @@ variable "cluster_ca_pem" {
   type = string
 }
 
+variable "ghcr_pull_token" {
+  description = "Optional GitHub PAT with read:packages synced into the infrastructure CI project when populated."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 resource "infisical_secret" "cluster_ca" {
   name         = "CLUSTER_CA_BASE64"
   value        = base64encode(var.cluster_ca_pem)
@@ -67,6 +74,41 @@ resource "infisical_project_identity" "ci" {
   roles = [{
     role_slug = "viewer"
   }]
+}
+
+resource "infisical_secret" "ci_nomad_addr" {
+  for_each = local.ci_repositories
+
+  name         = "NOMAD_ADDR"
+  value        = local.administrative_endpoints.NOMAD_ADDR
+  env_slug     = "prod"
+  workspace_id = infisical_project.ci[each.key].id
+  folder_path  = "/"
+
+  metadata = merge(local.common_metadata, {
+    description = "Public Nomad HTTPS endpoint for CI deployments."
+    kind        = "managed-endpoint"
+    repository  = each.key
+  })
+}
+
+resource "infisical_secret" "ci_ghcr_pull_token" {
+  count = (
+    nonsensitive(trimspace(var.ghcr_pull_token)) != "" &&
+    nonsensitive(trimspace(var.ghcr_pull_token)) != local.placeholder_value
+  ) ? 1 : 0
+
+  name         = "GHCR_PULL_TOKEN"
+  value        = trimspace(var.ghcr_pull_token)
+  env_slug     = "prod"
+  workspace_id = infisical_project.ci["infrastructure"].id
+  folder_path  = "/"
+
+  metadata = merge(local.common_metadata, {
+    description = "Durable GitHub Packages read token used by Nomad Pack CI deploys for private GHCR images."
+    kind        = "managed-secret"
+    repository  = "infrastructure"
+  })
 }
 
 output "ci_identities" {

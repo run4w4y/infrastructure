@@ -4,11 +4,11 @@ Automated daily encrypted, deduplicated off-site backups for the Nomad/Consul/Va
 
 ## Architecture
 
-- **Image:** `services/backup/` (built and published by `.github/workflows/build-backup.yml` to `ghcr.io/run4w4y/cluster-backup`). Contains pinned `rustic` v0.12.0, `rclone` v1.76.0, `postgresql17-client`, `curl`, `jq`, and `tini`, running rootless as UID `65534` with a read-only root filesystem.
+- **Image & deployment:** `services/backup/` is built, pushed to `ghcr.io/run4w4y/cluster-backup`, and deployed via Nomad Pack (`packs/backup/`) by `.github/workflows/build-backup.yml`. The image contains pinned `rustic` v0.12.0, `rclone` v1.76.0, `postgresql17-client`, `curl`, `jq`, and `tini`, running rootless as UID `65534` with a read-only root filesystem.
 - **Schedule:** Nomad periodic batch job `backup` (`0 3 * * *` UTC, `prohibit_overlap = true`), consuming `0 MiB` when idle and `256–768 MiB` while running.
-- **Two encrypted repositories (configurable profiles in `terraform/live/interserver-run4w4y/nomad/jobs/backup.hcl`):**
+- **Two encrypted repositories (configurable profiles in `pack_vars/interserver-run4w4y/backup.hcl`):**
   1. `cluster-state` (zstd level `3`, 32 MiB packs, 14d/8w/6m retention, 5% read-data verification):
-     - Consul + Vault Raft snapshot (`GET https://consul.service.consul:8501/v1/snapshot` via ephemeral Nomad workload-identity Consul token with `operator = "read"`).
+     - Consul + Vault Raft snapshot (`GET https://consul.service.consul:8501/v1/snapshot` via ephemeral Nomad workload-identity Consul token with `acl = "write"`, which Consul requires because snapshots include ACL state).
      - PostgreSQL logical dumps (`pg_dump --format=custom --compress=0` for `ente_db` and `cv_registry` using read-only `backup` role with `pg_read_all_data`).
      - Small compressible MinIO buckets (`cv-objects`, `cv-facts`, `share`) read over Consul Connect via OpenDAL S3 API (`sources = ["opendal:s3"]`).
   2. `cluster-blobs` (compression `0`, 64 MiB packs, 7d/4w/3m retention, 1% read-data verification):
@@ -16,7 +16,7 @@ Automated daily encrypted, deduplicated off-site backups for the Nomad/Consul/Va
 - **Least-privilege access:**
   - MinIO IAM user `backup`: read-only (`s3:GetBucketLocation`, `s3:ListBucket`, `s3:GetObject`) on the managed buckets.
   - PostgreSQL role `backup`: `pg_read_all_data` + `CONNECT` on `ente_db` and `cv_registry` (no superuser).
-  - Consul workload identity rule `backup`: `operator = "read"` only for Nomad job `backup` (non-service task identity).
+  - Consul workload identity rule `backup`: `acl = "write"` (required by Consul `/v1/snapshot`) bound only to Nomad job `backup` (non-service task identity, ephemeral login token logged out immediately after snapshot).
   - Consul Connect intentions: `backup` -> `minio-api` and `backup` -> `postgres`.
   - Vault KV v2: `secret/data/backup/{config,minio,postgres}` (readable only by Nomad job `backup` via existing `nomad-workloads` JWT policy).
 
@@ -39,7 +39,7 @@ This creates the following entries in Infisical (`/terraform`):
 - `BACKUP_GDRIVE_CLIENT_ID` (placeholder)
 - `BACKUP_GDRIVE_CLIENT_SECRET` (placeholder)
 - `BACKUP_GDRIVE_TOKEN` (placeholder)
-- `GHCR_PULL_TOKEN` (placeholder; only required if `cluster-backup` / `paseo-relay` GHCR packages are kept private)
+- `GHCR_PULL_TOKEN` (placeholder; required if `ente-web` / `paseo-relay` / `cluster-backup` GHCR packages are private; synced automatically to the `infrastructure-deployment` CI project by the `infisical` module once populated)
 
 ### 2. Create Google Cloud OAuth Desktop Client (Free, No Billing Needed)
 
@@ -66,7 +66,7 @@ Fill in these secrets in Infisical (`/terraform`) (`BACKUP_RUSTIC_PASSWORD` is a
 - `BACKUP_GDRIVE_CLIENT_ID`: GCP OAuth Desktop Client ID.
 - `BACKUP_GDRIVE_CLIENT_SECRET`: GCP OAuth Desktop Client Secret.
 - `BACKUP_GDRIVE_TOKEN`: the JSON object from `rclone authorize`.
-- `GHCR_PULL_TOKEN`: optional PAT with `read:packages` if GHCR packages are private (otherwise make `cluster-backup` and `paseo-relay` packages public on GitHub and leave as placeholder).
+- `GHCR_PULL_TOKEN`: optional PAT with `read:packages` if GHCR packages are private (applied into `infrastructure-deployment` by `terraform/live/interserver-run4w4y/infisical`; otherwise keep packages public and leave as placeholder).
 
 ### 4. Save One Offline Break-Glass Copy of the Cluster CA
 
@@ -76,25 +76,18 @@ Fill in these secrets in Infisical (`/terraform`) (`BACKUP_RUSTIC_PASSWORD` is a
 
 ## Activation & Initial Seeding
 
-1. Push to `main` (or trigger `.github/workflows/build-backup.yml` and `.github/workflows/build-paseo-relay.yml` via `workflow_dispatch`) and note the digest-pinned image references printed in each workflow's Job Summary.
-2. Apply Terraform in order:
-   1. `terraform/live/interserver-run4w4y/infisical`
+1. Apply Terraform in order:
+   1. `terraform/live/interserver-run4w4y/infisical` (syncs `NOMAD_ADDR` and optional `GHCR_PULL_TOKEN` into CI projects)
    2. `terraform/live/interserver-run4w4y/consul`
    3. `terraform/live/interserver-run4w4y/vault` (automatically publishes `secret/data/backup/config` once the three `BACKUP_GDRIVE_*` values are filled in)
    4. `terraform/live/interserver-run4w4y/minio`
    5. `terraform/live/interserver-run4w4y/postgres`
-3. Update `terraform/live/interserver-run4w4y/nomad/jobs/backup.hcl`:
-   - Set `enabled = true` and `image = "ghcr.io/run4w4y/cluster-backup:<sha>@sha256:<digest>"`.
-   - Optionally update `image` in `terraform/live/interserver-run4w4y/nomad/jobs/paseo_relay.hcl` to `ghcr.io/run4w4y/paseo-relay:<rev>@sha256:<digest>`.
-   - Run `terragrunt apply` in `terraform/live/interserver-run4w4y/nomad`.
-4. Trigger the first backup manually from the Nomad UI (or via the Nomad API with both `CF-Access-Client-Id` / `CF-Access-Client-Secret` and `X-Nomad-Token` headers):
+   6. `terraform/live/interserver-run4w4y/nomad` (workload identity rules and CI tokens)
+2. Push to `main` or trigger `.github/workflows/build-backup.yml` via `workflow_dispatch`. The workflow builds the image, pins its `@sha256:<digest>`, and deploys `packs/backup` via `.github/workflows/deploy-nomad-pack.yml` and `run4w4y/cf-access-shim`.
+3. Trigger the first backup manually from the Nomad UI or the Nix dev shell (inside `terraform/live/interserver-run4w4y`, `nomad` routes through `cf-access-shim` automatically):
 
 ```sh
-curl -fsS -X POST \
-  -H "X-Nomad-Token: $NOMAD_TOKEN" \
-  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
-  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
-  "$NOMAD_ADDR/v1/job/backup/periodic/force"
+nomad job periodic force backup
 ```
 
 ---
@@ -123,7 +116,7 @@ pg_restore --list ./restore-test/ente_db.dump | head -n 40
 
 ## Customizing Backup Profiles
 
-Edit `profiles` in `terraform/live/interserver-run4w4y/nomad/jobs/backup.hcl` to:
+Edit `profiles` in `pack_vars/interserver-run4w4y/backup.hcl` to:
 
 - Add/remove MinIO buckets (`minio_buckets`) or Postgres databases (`postgres_databases`).
 - Tune `compression` (`0` = off, `1..22` or `-1..-7` for zstd), `datapack_size`, `keep_daily` / `keep_weekly` / `keep_monthly`, or `check_read_data_subset`.

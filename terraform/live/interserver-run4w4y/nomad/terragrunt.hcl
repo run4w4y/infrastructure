@@ -41,12 +41,6 @@ inputs = merge(
       memory     = 64
       memory_max = 128
     }
-
-    # Optional GHCR pull credentials for private packages (empty when placeholder or unset).
-    ghcr_pull = {
-      username = "run4w4y"
-      token    = get_env("GHCR_PULL_TOKEN", "") == "TODO_FILL_ME" ? "" : get_env("GHCR_PULL_TOKEN", "")
-    }
   },
   local.jobs,
 )

@@ -1,10 +1,23 @@
-job "paseo-relay" {
-  datacenters = ["dc1"]
+[[- $hostnames := var "hostnames" . -]]
+[[- if eq (len $hostnames) 0 -]]
+[[- $primaryDomain := var "primary_domain" . -]]
+[[- if eq $primaryDomain "" -]]
+[[- fail "either hostnames or primary_domain must be set" -]]
+[[- end -]]
+[[- $hostnames = list (printf "%s.%s" (var "subdomain" .) $primaryDomain) -]]
+[[- end -]]
+[[- $hostRules := list -]]
+[[- range $h := $hostnames -]]
+[[- $hostRules = append $hostRules (printf "Host(`%s`)" $h) -]]
+[[- end -]]
+[[- $hostRule := join " || " $hostRules -]]
+job [[ var "job_name" . | quote ]] {
+  datacenters = [[ var "datacenters" . | toJson ]]
   type        = "service"
 
   meta {
     role            = "native-paseo-relay"
-    source_revision = "${source_revision}"
+    source_revision = [[ var "source_revision" . | quote ]]
   }
 
   group "relay" {
@@ -19,20 +32,13 @@ job "paseo-relay" {
       user   = "65534"
 
       config {
-        image           = "${image}"
+        [[ template "docker_image_config" . ]]
         force_pull      = false
         init            = true
         readonly_rootfs = true
         cap_drop        = ["ALL"]
         security_opt    = ["no-new-privileges"]
         pids_limit      = 128
-%{ if docker_auth_password != "" ~}
-
-        auth {
-          username = ${jsonencode(docker_auth_username)}
-          password = ${jsonencode(docker_auth_password)}
-        }
-%{ endif ~}
 
         mount {
           type   = "tmpfs"
@@ -45,10 +51,10 @@ job "paseo-relay" {
       }
 
       env {
-        PASEO_RELAY_ACCEPTORS              = "4"
+        PASEO_RELAY_ACCEPTORS               = "4"
         PASEO_RELAY_CONNECTIONS_PER_ACCEPTOR = "32"
-        PASEO_RELAY_INGRESS_BUDGET_BYTES   = "134217728"
-        PASEO_RELAY_MEMORY_WATERMARK_BYTES = "402653184"
+        PASEO_RELAY_INGRESS_BUDGET_BYTES    = "134217728"
+        PASEO_RELAY_MEMORY_WATERMARK_BYTES  = "402653184"
       }
 
       resources {
@@ -80,9 +86,9 @@ job "paseo-relay" {
       tags = [
         "traefik.enable=true",
         "traefik.consulcatalog.connect=true",
-        "traefik.subdomain=${subdomain}",
+        "traefik.subdomain=[[ var "subdomain" . ]]",
         "traefik.http.routers.paseo-relay.entrypoints=web",
-        "traefik.http.routers.paseo-relay.rule=(${host_rule}) && (Path(`/ws`) || Path(`/health`) || Path(`/ready`))"
+        "traefik.http.routers.paseo-relay.rule=([[ $hostRule ]]) && (Path(`/ws`) || Path(`/health`) || Path(`/ready`))"
       ]
 
       check {

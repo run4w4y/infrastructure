@@ -1,5 +1,28 @@
 {
   "nodes": {
+    "cf-access-shim": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796464642,
+        "narHash": "sha256-GbB8C3/lTo7W6XKVp9f5YFRkGR9y5EeGBCosy7GEd7w=",
+        "owner": "run4w4y",
+        "repo": "cf-access-shim",
+        "rev": "258cbfc2bcff6f202b131eb0ed41cc1d391a643c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "run4w4y",
+        "repo": "cf-access-shim",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -59,6 +82,7 @@
     },
     "root": {
       "inputs": {
+        "cf-access-shim": "cf-access-shim",
         "flake-utils": "flake-utils",
         "infisical-nix": "infisical-nix",
         "nixpkgs": "nixpkgs"

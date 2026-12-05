@@ -1,12 +1,18 @@
-name: Build paseo-relay image
+name: Build and deploy paseo-relay
 
 on:
   push:
     branches: ["main"]
     paths:
       - "services/paseo-relay/**"
+      - "packs/paseo-relay/**"
+      - "pack_vars/interserver-run4w4y/paseo-relay.hcl"
       - ".github/workflows/build-paseo-relay.yml"
   workflow_dispatch:
+
+concurrency:
+  group: deploy-paseo-relay
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -18,6 +24,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+
+    outputs:
+      docker_image_tag: ${{ steps.image.outputs.tag }}
+      source_revision: ${{ steps.source.outputs.revision }}
 
     steps:
       - name: Checkout infrastructure repository
@@ -71,17 +81,34 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Write pinned image reference to job summary
+      - name: Record digest-pinned image tag
+        id: image
         env:
           SOURCE_REV: ${{ steps.source.outputs.revision }}
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          set -euo pipefail
+          tag="${SOURCE_REV}@${IMAGE_DIGEST}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           {
             echo "### paseo-relay image published"
             echo ""
-            echo "Pinned reference for \`terraform/live/interserver-run4w4y/nomad/jobs/paseo_relay.hcl\`:"
-            echo ""
             echo '```text'
-            echo "${REGISTRY}/${IMAGE_NAME}:${SOURCE_REV}@${IMAGE_DIGEST}"
+            echo "${REGISTRY}/${IMAGE_NAME}:${tag}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: build-and-push
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-nomad-pack.yml
+    with:
+      pack: packs/paseo-relay
+      var-file: pack_vars/interserver-run4w4y/paseo-relay.hcl
+      docker-image-name: ${{ github.repository_owner }}/paseo-relay
+      docker-image-tag: ${{ needs.build-and-push.outputs.docker_image_tag }}
+      include-primary-domain: true
+      extra-args: --var source_revision=${{ needs.build-and-push.outputs.source_revision }}
+    secrets: inherit

@@ -33,7 +33,7 @@ each service's native ACL token.
 | `cloudflare` | DNS, Cloudflare Tunnel routes, Access applications, and Access service tokens |
 | `consul` | ACL policies/tokens, Connect CA configuration, and service intentions (`consul_config_entry`) |
 | `vault` | Shared secrets, Nomad workload policies, and VPN/backup runtime credentials |
-| `nomad` | Jobs (`jobs/*.hcl` in live), dynamic host volumes, workload identities, and CI ACL tokens |
+| `nomad` | Platform/stateful jobs (`jobs/*.hcl` in live), dynamic host volumes, workload identities, and CI ACL tokens |
 | `minio` | Buckets, IAM users, and bucket policies |
 | `postgres` | Databases, roles, and grants |
 | `nats` | Optional NATS client credentials and server authorization record |
@@ -69,13 +69,23 @@ Key playbooks:
 - [Hysteria 2](docs/hysteria.md) — UDP/443 VPN endpoint with Salamander obfuscation.
 - [Xray VLESS-REALITY](docs/xray.md) — TCP/443 VPN endpoint sharing port 443 with Hysteria 2.
 - [Durable media](docs/media.md) — token-gated MP4 playback via MinIO and Traefik.
-- [Cluster backups](docs/backup.md) — periodic encrypted `rustic` + `rclone` off-site backups.
-- Ente runs on shared PostgreSQL and MinIO; GitHub Actions builds `ente-web` (`.github/workflows/build-ente-web.yml`) and Terraform deploys it via `nomad/jobs/ente_web.hcl`.
+- [Cluster backups](docs/backup.md) — periodic encrypted `rustic` + `rclone` off-site backups deployed via Nomad Pack.
+- CI-built workloads (`ente-web`, `paseo-relay`, `backup`) live under `packs/` with per-environment sizing in `pack_vars/interserver-run4w4y/` and are built, digest-pinned, and deployed via `nomad-pack` through `.github/workflows/deploy-nomad-pack.yml` and [`cf-access-shim`](https://github.com/run4w4y/cf-access-shim).
 - Optional workloads (`nats`, `chromium`) are kept configured with `count = 0` in `nomad/jobs/` so they can be enabled when needed.
 
 ## CI deployments
 
 GitHub Actions workflows authenticate to Infisical via GitHub OIDC. Each
 repository has a dedicated Infisical project containing only its Access service
-credential and scoped `NOMAD_TOKEN` in the `prod` environment's root folder,
-granted read-only Viewer access to that exact repository subject.
+credential, `NOMAD_ADDR`, scoped `NOMAD_TOKEN`, and (for `infrastructure`) an
+optional `GHCR_PULL_TOKEN` in the `prod` environment's root folder, granted
+read-only Viewer access to that exact repository subject.
+
+Deploy jobs call `.github/workflows/deploy-nomad-pack.yml`, which uses
+[`run4w4y/cf-access-shim`](https://github.com/run4w4y/cf-access-shim) to start a
+loopback Access proxy in front of `NOMAD_ADDR` and invoke standard
+`nomad-pack run` with automatic cleanup. Inside the Nix dev shell
+(`nix/hashicorp.nix`), `nomad`, `nomad-pack`, `vault`, and `consul`
+transparently route through `cf-access-shim` whenever Cloudflare Access
+service-token credentials are loaded in the environment (for example after
+entering `terraform/live/interserver-run4w4y`).
