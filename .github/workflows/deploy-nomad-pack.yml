@@ -47,7 +47,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup cf-access-shim
         uses: run4w4y/cf-access-shim@258cbfc2bcff6f202b131eb0ed41cc1d391a643c # v0.1.0

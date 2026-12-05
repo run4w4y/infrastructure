@@ -15,7 +15,7 @@ job [[ var "job_name" . | quote ]] {
   type        = "batch"
 
   periodic {
-    cron             = [[ var "cron" . | quote ]]
+    crons            = [ [[ var "cron" . | quote ]] ]
     prohibit_overlap = true
     time_zone        = [[ var "time_zone" . | quote ]]
   }

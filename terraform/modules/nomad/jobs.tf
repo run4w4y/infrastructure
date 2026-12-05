@@ -287,32 +287,3 @@ module "ente_museum" {
   sidecar_memory     = var.connect_sidecar.memory
   sidecar_memory_max = var.connect_sidecar.memory_max
 }
-
-# CI-deployed Nomad Pack jobs (ente-web, paseo-relay, backup).
-# Release Terraform state ownership without stopping the running jobs so
-# Nomad Pack can adopt them in place with --deploy-override. Remove these
-# blocks after applying the state hand-off.
-
-removed {
-  from = module.ente_web.nomad_job.ente_web
-
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = module.paseo_relay.nomad_job.paseo_relay
-
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = module.backup[0].nomad_job.backup_job
-
-  lifecycle {
-    destroy = false
-  }
-}
