@@ -1,0 +1,8 @@
+process-name:VRChat.exe => proxy
+domain-suffix:vrchat.com => proxy
+domain-suffix:vrchat.cloud => proxy
+domain-suffix:vrchat.net => proxy
+process-name:UmamusumePrettyDerby.exe => proxy
+process-name:UmamusumePrettyDerby_Jpn.exe => proxy
+process-name:Jantama_MahjongSoul.exe => proxy
+domain-suffix:mahjongsoul.game.yo-star.com => proxy

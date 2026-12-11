@@ -27,7 +27,7 @@ and `host1:hysteria2` is healthy. The Hysteria count is **online** sessions,
 not enrolled devices; zero is normal when no HY2 clients are connected.
 Refresh the original subscription and verify the hybrid REALITY option on XRAY-US.
 PC and laptop end in `MATCH,DIRECT`: work, LAN and TCP/22 go direct before
-selected infrastructure, AI and social services use PERSONAL. The phone bypasses
+selected infrastructure, AI, social services and PC games use PERSONAL. The phone bypasses
 LAN, Russian and Chinese destinations before `MATCH,PERSONAL`; Quest only
 bypasses LAN. The shared LAN rules include the exact hostname `unifi`, which
 still needs local DNS resolution. The desktop `work-snx`

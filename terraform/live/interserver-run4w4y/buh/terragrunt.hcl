@@ -43,12 +43,14 @@ locals {
     use cluster-infra
     use ai-dev
     use media-social
+    use games-pc
 
     @work-snx
     @private-lan
     @cluster-infra
     @ai-dev
     @media-social
+    @games-pc
 
     * => direct
   EOT

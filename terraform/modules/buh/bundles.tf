@@ -20,6 +20,12 @@ locals {
       rules_dsl   = file("${path.module}/rules/ai-dev.buh")
     }
 
+    games-pc = {
+      name        = "PC Games (high-latency)"
+      description = ""
+      rules_dsl   = file("${path.module}/rules/games-pc.buh")
+    }
+
     media-social = {
       name        = "YouTube, Discord & Social"
       description = "YouTube, Telegram (domains and data-center IPs), Discord, Instagram, X/Twitter, LinkedIn, and Spotify."
