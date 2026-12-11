@@ -8,7 +8,7 @@ locals {
 
     cluster-infra = {
       name        = "Cluster & Infrastructure"
-      description = "Route Paseo relay, Cloudflare Tunnel QUIC/TCP, and HashiCorp tooling through the tunnel."
+      description = "Route Paseo, its relay, and HashiCorp tooling through the tunnel."
       rules_dsl = templatefile("${path.module}/rules/cluster-infra.buh.tftpl", {
         primary_domain = var.primary_domain
       })
@@ -22,7 +22,7 @@ locals {
 
     media-social = {
       name        = "YouTube, Discord & Social"
-      description = "YouTube (MetaCubeX GeoSite), Discord, Instagram, X/Twitter, LinkedIn, and Spotify."
+      description = "YouTube, Telegram (domains and data-center IPs), Discord, Instagram, X/Twitter, LinkedIn, and Spotify."
       rules_dsl   = file("${path.module}/rules/media-social.buh")
     }
 

@@ -17,9 +17,14 @@ health, and the job image digest; registry publication alone is not deployment.
 From the operator API verify `host1:xray` is healthy with four synced users
 and `host1:hysteria2` is healthy. The Hysteria count is **online** sessions,
 not enrolled devices; zero is normal when no HY2 clients are connected.
-Refresh the original subscription on a device: its Mihomo profile should end
-in `MATCH,PERSONAL` after the specific rules and include the hybrid REALITY
-option on XRAY-US. Do not log subscription bodies or URLs.
+Refresh the original subscription and verify the hybrid REALITY option on XRAY-US.
+PC and laptop end in `MATCH,DIRECT`: work, LAN and TCP/22 go direct before
+selected infrastructure, AI and social services use PERSONAL. Phone and Quest
+have only LAN exceptions before `MATCH,PERSONAL`. The desktop `work-snx`
+bundle comes from `BUH_EXTRA_BUNDLES_JSON` in Infisical; keep work routes,
+DNS suffixes, subscription bodies and URLs out of Git and logs. On each
+Windows host, verify SNX routes and split DNS with the VPN connected; a
+Mihomo DIRECT decision does not itself select the work adapter.
 
 ## HCP recovery checklist
 

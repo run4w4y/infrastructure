@@ -1,6 +1,10 @@
 use youtube
+use telegram-domains
+use telegram-ips
 
 @youtube => proxy
+@telegram-domains => proxy
+@telegram-ips,no-resolve => proxy
 domain:jnn-pa.googleapis.com => proxy
 domain-suffix:discord.com => proxy
 domain-suffix:discord.gg => proxy

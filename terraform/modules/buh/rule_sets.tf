@@ -11,6 +11,28 @@ locals {
       geo_alias_tag         = "youtube"
     }
 
+    telegram-domains = {
+      name                  = "Telegram Domains"
+      description           = "Telegram services and web domains synced from MetaCubeX."
+      kind                  = "synced"
+      url                   = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/telegram.yaml"
+      format                = "mihomo"
+      refresh_interval_secs = 86400
+      geo_alias_kind        = "geosite"
+      geo_alias_tag         = "telegram"
+    }
+
+    telegram-ips = {
+      name                  = "Telegram IP Ranges"
+      description           = "Telegram data-center IP ranges synced from MetaCubeX."
+      kind                  = "synced"
+      url                   = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/telegram.yaml"
+      format                = "mihomo"
+      refresh_interval_secs = 86400
+      geo_alias_kind        = "geoip"
+      geo_alias_tag         = "telegram"
+    }
+
     geosite-ru = {
       name                  = "Russia Domains (GeoSite)"
       description           = "Russian services, banks, and domestic domains synced from MetaCubeX GeoSite."
