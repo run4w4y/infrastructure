@@ -1,0 +1,6 @@
+use geosite-cn
+use geoip-cn
+
+@geosite-cn => direct
+@geoip-cn,no-resolve => direct
+domain-suffix:cn => direct

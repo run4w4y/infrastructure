@@ -8,7 +8,7 @@ locals {
 
     cluster-infra = {
       name        = "Cluster & Infrastructure"
-      description = "Route Paseo, its relay, and HashiCorp tooling through the tunnel."
+      description = "Keep SSH direct; route Paseo, its relay, and HashiCorp tooling through the tunnel."
       rules_dsl = templatefile("${path.module}/rules/cluster-infra.buh.tftpl", {
         primary_domain = var.primary_domain
       })
@@ -24,6 +24,12 @@ locals {
       name        = "YouTube, Discord & Social"
       description = "YouTube, Telegram (domains and data-center IPs), Discord, Instagram, X/Twitter, LinkedIn, and Spotify."
       rules_dsl   = file("${path.module}/rules/media-social.buh")
+    }
+
+    cn-direct = {
+      name        = "China Direct"
+      description = "Bypass the personal proxy for Chinese domains and domestic IP ranges."
+      rules_dsl   = file("${path.module}/rules/cn-direct.buh")
     }
 
     ru-direct = {

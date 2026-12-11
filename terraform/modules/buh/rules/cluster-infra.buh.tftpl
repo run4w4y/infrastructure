@@ -1,3 +1,4 @@
+network:tcp && dst-port:22 => direct
 domain:paseo.${primary_domain} => proxy
 domain:relay.${primary_domain} => proxy
 domain-suffix:hashicorp.com => proxy

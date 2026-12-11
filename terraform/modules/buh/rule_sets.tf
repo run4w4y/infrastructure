@@ -33,6 +33,28 @@ locals {
       geo_alias_tag         = "telegram"
     }
 
+    geosite-cn = {
+      name                  = "China Domains"
+      description           = "China domains synced from MetaCubeX."
+      kind                  = "synced"
+      url                   = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.yaml"
+      format                = "mihomo"
+      refresh_interval_secs = 86400
+      geo_alias_kind        = "geosite"
+      geo_alias_tag         = "cn"
+    }
+
+    geoip-cn = {
+      name                  = "China IP Ranges"
+      description           = "China ip ranges synced from MetaCubeX."
+      kind                  = "synced"
+      url                   = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.yaml"
+      format                = "mihomo"
+      refresh_interval_secs = 86400
+      geo_alias_kind        = "geoip"
+      geo_alias_tag         = "cn"
+    }
+
     geosite-ru = {
       name                  = "Russia Domains (GeoSite)"
       description           = "Russian services, banks, and domestic domains synced from MetaCubeX GeoSite."

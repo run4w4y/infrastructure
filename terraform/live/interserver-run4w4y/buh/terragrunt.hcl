@@ -46,7 +46,6 @@ locals {
 
     @work-snx
     @private-lan
-    network:tcp && dst-port:22 => direct
     @cluster-infra
     @ai-dev
     @media-social
@@ -54,7 +53,18 @@ locals {
     * => direct
   EOT
 
-  mobile_rules = <<-EOT
+  phone_rules = <<-EOT
+    use private-lan
+    use ru-direct
+    use cn-direct
+
+    @private-lan
+    @ru-direct
+    @cn-direct
+    * => proxy
+  EOT
+
+  quest_rules = <<-EOT
     use private-lan
 
     @private-lan
@@ -94,14 +104,14 @@ inputs = {
     phone = {
       preset        = "mobile"
       client_format = "mihomo"
-      rules_dsl     = local.mobile_rules
+      rules_dsl     = local.phone_rules
       note          = "Phone"
     }
 
     meta-quest = {
       preset        = "mobile"
       client_format = "mihomo"
-      rules_dsl     = local.mobile_rules
+      rules_dsl     = local.quest_rules
       note          = "Meta Quest"
     }
   }

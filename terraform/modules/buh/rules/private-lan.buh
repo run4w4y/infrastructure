@@ -1,3 +1,4 @@
+domain:unifi => direct
 domain-suffix:local => direct
 domain-suffix:lan => direct
 domain-suffix:home.arpa => direct
