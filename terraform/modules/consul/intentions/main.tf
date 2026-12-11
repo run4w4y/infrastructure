@@ -11,9 +11,8 @@ locals {
     "ente-web-auth"     = ["traefik", "operator-root"]
     "ente-web-cast"     = ["traefik", "operator-root"]
     "ente-web-photos"   = ["traefik", "operator-root"]
-    "minio-api"         = ["traefik", "ente-museum", "cv-registry", "operator-root", "backup"]
-    "minio-console"     = ["operator-root"]
-    "minio-dashboard"   = ["traefik", "operator-root"]
+    "rustfs-api"        = ["traefik", "ente-museum", "operator-root", "backup"]
+    "rustfs-console"    = ["operator-root"]
     "nats"              = ["operator-root"]
     "paseo-relay"       = ["traefik"]
     "xray-api"          = ["buh"]
@@ -21,8 +20,7 @@ locals {
     "postgres"          = ["ente-museum", "cv-registry", "operator-root", "backup"]
     "traefik" = [
       "cloudflared",
-      "minio-api",
-      "minio-dashboard",
+      "rustfs-api",
       "ente-web-photos",
       "ente-web-accounts",
       "ente-web-auth",

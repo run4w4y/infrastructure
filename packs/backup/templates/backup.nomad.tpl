@@ -1,12 +1,12 @@
 [[- $profiles := var "profiles" . -]]
 [[- $remoteBasePath := var "remote_base_path" . -]]
 [[- $needsPostgres := false -]]
-[[- $needsMinio := false -]]
+[[- $needsRustfs := false -]]
 [[- $needsConsulSnapshot := false -]]
 [[- $manifest := list -]]
 [[- range $p := $profiles -]]
   [[- if gt (len $p.postgres_databases) 0 -]][[- $needsPostgres = true -]][[- end -]]
-  [[- if gt (len $p.minio_buckets) 0 -]][[- $needsMinio = true -]][[- end -]]
+  [[- if gt (len $p.rustfs_buckets) 0 -]][[- $needsRustfs = true -]][[- end -]]
   [[- if $p.include_consul_snapshot -]][[- $needsConsulSnapshot = true -]][[- end -]]
   [[- $manifest = append $manifest (dict "name" $p.name "config" (printf "/secrets/profiles/%s.toml" $p.name) "remote" (printf "gdrive:%s/%s" $remoteBasePath $p.remote_subpath) "check_read_data_subset" $p.check_read_data_subset) -]]
 [[- end -]]
@@ -48,7 +48,7 @@ job [[ var "job_name" . | quote ]] {
       attempts  = 0
       unlimited = false
     }
-[[- if or $needsMinio $needsPostgres ]]
+[[- if or $needsRustfs $needsPostgres ]]
 
     service {
       name = "backup"
@@ -56,9 +56,9 @@ job [[ var "job_name" . | quote ]] {
       connect {
         sidecar_service {
           proxy {
-[[- if $needsMinio ]]
+[[- if $needsRustfs ]]
             upstreams {
-              destination_name = "minio-api"
+              destination_name = "rustfs-api"
               local_bind_port  = 9000
             }
 [[- end ]]
@@ -256,16 +256,16 @@ force = true
 stdin-filename = "postgres/[[ $db ]].dump"
 stdin-command = "/usr/local/bin/backup-source postgres [[ $db ]]"
 [[- end ]]
-[[- if gt (len $p.minio_buckets) 0 ]]
-{{- with secret "secret/data/backup/minio" }}
-[[- range $bucket := $p.minio_buckets ]]
+[[- if gt (len $p.rustfs_buckets) 0 ]]
+{{- with secret "secret/data/backup/rustfs" }}
+[[- range $bucket := $p.rustfs_buckets ]]
 
 [[ "[[backup.snapshots]]" ]]
-name = "minio-[[ $bucket ]]"
+name = "rustfs-[[ $bucket ]]"
 sources = ["opendal:s3"]
-label = "minio-[[ $bucket ]]"
-tags = ["minio", "bucket:[[ $bucket ]]"]
-as-path = "/minio/[[ $bucket ]]"
+label = "rustfs-[[ $bucket ]]"
+tags = ["rustfs", "bucket:[[ $bucket ]]"]
+as-path = "/rustfs/[[ $bucket ]]"
 
 [backup.snapshots.options]
 endpoint = {{ .Data.data.endpoint | toJSON }}

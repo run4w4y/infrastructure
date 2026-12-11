@@ -27,7 +27,7 @@ profiles = [
     keep_monthly            = 6
     include_consul_snapshot = true
     postgres_databases      = ["ente_db", "cv_registry"]
-    minio_buckets           = ["cv-objects", "cv-facts", "share"]
+    rustfs_buckets          = ["cv-objects", "cv-facts", "share"]
     check_read_data_subset  = "5%"
   },
   {
@@ -41,7 +41,7 @@ profiles = [
     keep_monthly            = 3
     include_consul_snapshot = false
     postgres_databases      = []
-    minio_buckets           = ["ente-b2-eu-cen", "media"]
+    rustfs_buckets          = ["ente-b2-eu-cen", "media"]
     check_read_data_subset  = "1%"
   },
 ]

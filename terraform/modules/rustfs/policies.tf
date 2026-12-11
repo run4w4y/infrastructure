@@ -1,21 +1,21 @@
 # ente policy for management of the ente-related buckets
 
-data "minio_iam_policy_document" "ente" {
-  statement {
-    sid       = "EnteBucketsManagement"
-    effect    = "Allow"
-    actions   = ["s3:*"]
-    principal = "*"
-    resources = concat(
-      [for b in local.ente_buckets : "arn:aws:s3:::${local.ente_bucket_prefix}${b}"],
-      [for b in local.ente_buckets : "arn:aws:s3:::${local.ente_bucket_prefix}${b}/*"]
-    )
-  }
-}
-
 resource "minio_iam_policy" "ente" {
-  name   = "${minio_iam_user.ente.name}-policy"
-  policy = data.minio_iam_policy_document.ente.json
+  name = "${minio_iam_user.ente.name}-policy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "EnteBucketsManagement"
+        Effect = "Allow"
+        Action = ["s3:*"]
+        Resource = concat(
+          [for b in local.ente_buckets : "arn:aws:s3:::${local.ente_bucket_prefix}${b}"],
+          [for b in local.ente_buckets : "arn:aws:s3:::${local.ente_bucket_prefix}${b}/*"]
+        )
+      }
+    ]
+  })
 }
 
 resource "minio_iam_user_policy_attachment" "ente" {
@@ -25,68 +25,27 @@ resource "minio_iam_user_policy_attachment" "ente" {
 
 # share policy for management of the temporary sharing bucket
 
-data "minio_iam_policy_document" "share" {
-  statement {
-    sid       = "ShareBucketManagement"
-    effect    = "Allow"
-    actions   = ["s3:*"]
-    principal = "*"
-    resources = [
-      "arn:aws:s3:::${local.share_bucket}",
-      "arn:aws:s3:::${local.share_bucket}/*"
-    ]
-  }
-}
-
 resource "minio_iam_policy" "share" {
-  name   = "${minio_iam_user.share.name}-policy"
-  policy = data.minio_iam_policy_document.share.json
+  name = "${minio_iam_user.share.name}-policy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "ShareBucketManagement"
+        Effect = "Allow"
+        Action = ["s3:*"]
+        Resource = [
+          "arn:aws:s3:::${local.share_bucket}",
+          "arn:aws:s3:::${local.share_bucket}/*"
+        ]
+      }
+    ]
+  })
 }
 
 resource "minio_iam_user_policy_attachment" "share" {
   user_name   = minio_iam_user.share.id
   policy_name = minio_iam_policy.share.id
-}
-
-# The live registry uses the objects bucket and historical facts bucket.
-
-data "minio_iam_policy_document" "cv_registry" {
-  statement {
-    sid       = "CvBucketDiscovery"
-    effect    = "Allow"
-    actions   = ["s3:GetBucketLocation", "s3:ListBucket"]
-    principal = "*"
-    resources = [
-      "arn:aws:s3:::${local.cv_objects_bucket}",
-      "arn:aws:s3:::${local.cv_facts_bucket}",
-    ]
-  }
-
-  statement {
-    sid       = "CvObjectManagement"
-    effect    = "Allow"
-    actions   = ["s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
-    principal = "*"
-    resources = ["arn:aws:s3:::${local.cv_objects_bucket}/*"]
-  }
-
-  statement {
-    sid       = "CvFactsReadWrite"
-    effect    = "Allow"
-    actions   = ["s3:GetObject", "s3:PutObject"]
-    principal = "*"
-    resources = ["arn:aws:s3:::${local.cv_facts_bucket}/*"]
-  }
-}
-
-resource "minio_iam_policy" "cv_registry" {
-  name   = "${minio_iam_user.cv_registry.name}-policy"
-  policy = data.minio_iam_policy_document.cv_registry.json
-}
-
-resource "minio_iam_user_policy_attachment" "cv_registry" {
-  user_name   = minio_iam_user.cv_registry.id
-  policy_name = minio_iam_policy.cv_registry.id
 }
 
 resource "minio_s3_bucket_policy" "media_playback" {

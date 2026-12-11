@@ -114,12 +114,10 @@ Keep encrypted Consul and Nomad snapshots, Vault unseal/recovery material,
 certificate private keys, and volume backups outside Git. `VAULT_UNSEAL_KEY` is
 stored in the Infisical project's root folder for the deployment environment.
 
-MinIO pins an exact image digest (`minio/minio@sha256:...`). Keep an offline
-copy of that image archive alongside cluster backups in case a replacement host
-cannot pull the archived upstream digest directly.
+RustFS pins an exact image digest (`docker.io/rustfs/rustfs@sha256:...`).
 
 For automated off-site backups of Consul/Vault snapshots, PostgreSQL databases,
-and MinIO buckets, see [Cluster backups](backup.md).
+and RustFS buckets, see [Cluster backups](backup.md).
 
 ## Runtime pins
 

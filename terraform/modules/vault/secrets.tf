@@ -20,18 +20,19 @@ resource "vault_kv_secret_v2" "cloudflare_tunnel_secret" {
   })
 }
 
-# minio secrets
+# rustfs secrets
 
-resource "random_password" "minio_password" {
-  length = 32
+resource "random_password" "rustfs_password" {
+  length  = 32
+  special = false
 }
 
-resource "vault_kv_secret_v2" "minio_secret" {
+resource "vault_kv_secret_v2" "rustfs_secret" {
   mount = vault_mount.kvv2.path
-  name  = "minio/root-credentials"
+  name  = "rustfs/root-credentials"
   data_json = jsonencode({
     username = "root"
-    password = random_password.minio_password.result
+    password = random_password.rustfs_password.result
   })
 }
 
@@ -74,7 +75,7 @@ resource "vault_kv_secret_v2" "postgres_secret" {
 }
 
 # NATS server bootstrap credentials. Application identities are owned by the
-# dedicated NATS module, just like PostgreSQL and MinIO client identities are
+# dedicated NATS module, just like PostgreSQL and RustFS client identities are
 # owned by their service modules.
 
 resource "random_password" "nats_root_password" {
@@ -304,7 +305,7 @@ output "xray_reality_mldsa65_verify" {
 # Media playback secrets
 
 # Playback links use a stable, URL-safe bearer key. A separate, longer secret
-# authenticates the proxy to MinIO; never send that origin secret to viewers.
+# authenticates the proxy to RustFS; never send that origin secret to viewers.
 resource "random_password" "media_playback_key" {
   length  = 16
   special = false

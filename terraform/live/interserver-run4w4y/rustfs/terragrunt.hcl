@@ -4,7 +4,7 @@ include "root" {
 }
 
 terraform {
-  source = "../../../modules/minio"
+  source = "../../../modules/rustfs"
 }
 
 generate "cluster_providers" {
@@ -17,5 +17,5 @@ generate "cluster_providers" {
 }
 
 inputs = {
-  minio_address = "s3.${get_env("DOMAIN_NAME")}"
+  rustfs_address = "s3.${get_env("DOMAIN_NAME")}"
 }

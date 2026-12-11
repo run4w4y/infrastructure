@@ -1,8 +1,14 @@
-resource "nomad_dynamic_host_volume" "minio_data" {
-  name      = "minio-data"
+resource "nomad_dynamic_host_volume" "rustfs_data" {
+  name      = "rustfs-data"
   namespace = "default"
 
   plugin_id = "mkdir"
+
+  parameters = {
+    mode = "0700"
+    uid  = "10001"
+    gid  = "10001"
+  }
 
   capacity_min = "500 GiB"
   capacity_max = "3 TiB"
@@ -22,9 +28,9 @@ resource "nomad_dynamic_host_volume" "minio_data" {
   }
 }
 
-output "minio_volume_id" {
-  value       = nomad_dynamic_host_volume.minio_data.id
-  description = "The unique ID Nomad assigned to the minio-data volume"
+output "rustfs_volume_id" {
+  value       = nomad_dynamic_host_volume.rustfs_data.id
+  description = "The unique ID Nomad assigned to the rustfs-data volume"
 }
 
 resource "nomad_dynamic_host_volume" "postgres_data" {

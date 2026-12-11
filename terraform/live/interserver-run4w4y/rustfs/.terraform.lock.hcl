@@ -2,10 +2,10 @@
 # Manual edits may be lost in future updates.
 
 provider "registry.terraform.io/aminueza/minio" {
-  version     = "3.3.0"
-  constraints = "3.3.0"
+  version     = "3.48.1"
+  constraints = "3.48.1"
   hashes = [
-    "h1:apkVsmgFVWd1jpCMnPR1Kd8WJB2UkYRiS2kc1Meefz8=",
+    "h1:7CG+l74ephxP/xBp78Jmt2l59NjWBC5GYH2PDjtyedk=",
   ]
 }
 

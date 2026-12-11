@@ -1,0 +1,129 @@
+job "rustfs" {
+  datacenters = ["dc1"]
+  type        = "service"
+
+  group "rustfs" {
+    count = ${count}
+
+    volume "rustfs" {
+      type   = "host"
+      source = "${volume_source}"
+    }
+
+    network {
+      mode = "bridge"
+
+      port "api" {
+        to = ${api_port}
+      }
+
+      port "console" {
+        to = ${console_port}
+      }
+    }
+
+    task "rustfs" {
+      driver = "docker"
+
+      vault {}
+
+      volume_mount {
+        volume      = "rustfs"
+        destination = "/data"
+        read_only   = false
+      }
+
+      config {
+        image      = "docker.io/rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c" # 1.0.7
+        force_pull = false
+        args       = ["/data"]
+      }
+
+      env {
+        RUSTFS_ADDRESS          = "0.0.0.0:${api_port}"
+        RUSTFS_CONSOLE_ADDRESS  = "0.0.0.0:${console_port}"
+        RUSTFS_CONSOLE_ENABLE   = "true"
+        RUSTFS_REGION           = "ru-central"
+        RUSTFS_OBS_LOGGER_LEVEL = "info"
+      }
+
+      template {
+        data = <<EOH
+{{ with secret "secret/data/rustfs/root-credentials" }}
+RUSTFS_ACCESS_KEY={{ .Data.data.username }}
+RUSTFS_SECRET_KEY={{ .Data.data.password }}
+{{ end }}
+EOH
+
+        env         = true
+        destination = "secrets/rustfs.env"
+      }
+
+      resources {
+        cpu        = ${cpu}
+        memory     = ${memory}
+        memory_max = ${memory_max}
+      }
+    }
+
+    service {
+      name = "rustfs-api"
+      port = "${api_port}"
+      task = "rustfs"
+
+      tags = [
+        "traefik.enable=true",
+        "traefik.consulcatalog.connect=true",
+        "traefik.subdomain=s3",
+        "traefik.http.routers.rustfs-api.entrypoints=web"
+      ]
+
+      check {
+        name     = "rustfs-ready"
+        type     = "http"
+        expose   = true
+        method   = "GET"
+        path     = "/health/ready"
+        interval = "15s"
+        timeout  = "3s"
+      }
+
+      connect {
+        sidecar_service {
+          proxy {
+            transparent_proxy {}
+          }
+        }
+
+        sidecar_task {
+          resources {
+            cpu        = ${sidecar_cpu}
+            memory     = ${sidecar_memory}
+            memory_max = ${sidecar_memory_max}
+          }
+        }
+      }
+    }
+
+    service {
+      name = "rustfs-console"
+      port = "${console_port}"
+      task = "rustfs"
+    }
+
+    restart {
+      attempts = 10
+      interval = "5m"
+      delay    = "25s"
+      mode     = "delay"
+    }
+  }
+
+  update {
+    max_parallel     = 1
+    min_healthy_time = "10s"
+    healthy_deadline = "3m"
+    auto_revert      = false
+    canary           = 0
+  }
+}

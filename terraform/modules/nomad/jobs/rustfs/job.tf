@@ -2,11 +2,11 @@ variable "cpu" {}
 
 variable "memory" {}
 
+variable "memory_max" {}
+
 variable "api_port" {}
 
 variable "console_port" {}
-
-variable "dashboard_port" {}
 
 variable "group_count" {}
 
@@ -18,13 +18,13 @@ variable "sidecar_memory" {}
 
 variable "sidecar_memory_max" {}
 
-resource "nomad_job" "minio_job" {
+resource "nomad_job" "rustfs_job" {
   jobspec = templatefile("${path.module}/template.hcl.tftpl", {
     cpu                = var.cpu
     memory             = var.memory
+    memory_max         = var.memory_max
     api_port           = var.api_port
     console_port       = var.console_port
-    dashboard_port     = var.dashboard_port
     count              = var.group_count
     volume_source      = var.volume_source
     sidecar_cpu        = var.sidecar_cpu

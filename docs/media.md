@@ -1,6 +1,6 @@
 # Durable media for direct video playback
 
-The `media` MinIO bucket stores MP4 files without a lifecycle expiration rule
+The `media` RustFS bucket stores MP4 files without a lifecycle expiration rule
 (`prevent_destroy = true`). The separate `share` bucket retains its seven-day
 expiration policy.
 
@@ -24,7 +24,7 @@ without requiring cookies or custom player headers.
 - `origin_key` — 64-character secret injected by Traefik as the upstream
   `Referer` header after `playback_key` matches.
 
-The MinIO bucket policy permits only `s3:GetObject` on `*.mp4` objects when the
+The RustFS bucket policy permits only `s3:GetObject` on `*.mp4` objects when the
 exact `origin_key` header is present. Direct anonymous requests to the S3
 endpoint are rejected, and anonymous listing, uploads, and deletion are not
 granted.
@@ -37,7 +37,7 @@ routes and runs at `INFO` log level so bearer credentials are not logged.
 
 ## Uploading files
 
-Authenticate with MinIO admin credentials (for example via `mc` configured with
+Authenticate with RustFS credentials (for example via `rc`, `rclone`, or `mc` configured with
 S3v4 and path-style addressing, keeping credentials out of shell history).
 
 Upload MP4 files with `Content-Type: video/mp4` and
@@ -48,13 +48,13 @@ and HTTP `Range` responses after upload.
 
 ## Deployment & key rotation
 
-Apply changes in order: `vault` -> `minio` -> `nomad` (Traefik).
+Apply changes in order: `vault` -> `rustfs` -> `nomad` (Traefik).
 
 - **Revoke existing playback URLs:** replace only
   `random_password.media_playback_key` and apply `vault`. Nomad rerenders the
   Traefik dynamic config and restarts Traefik.
 - **Rotate the origin secret:** replace `random_password.media_origin_key`,
-  apply `vault`, and then apply `minio` so the bucket policy matches (playback
+  apply `vault`, and then apply `rustfs` so the bucket policy matches (playback
   is briefly interrupted until both match).
 
 Neither rotation deletes objects in the `media` bucket.

@@ -143,7 +143,7 @@ variable "profiles" {
     keep_monthly            = number
     include_consul_snapshot = optional(bool, false)
     postgres_databases      = optional(list(string), [])
-    minio_buckets           = optional(list(string), [])
+    rustfs_buckets          = optional(list(string), [])
     check_read_data_subset  = optional(string, "1%")
   }))
 }

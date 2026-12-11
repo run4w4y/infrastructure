@@ -9,10 +9,10 @@ resource "vault_policy" "cloudflare_tunnel" {
   EOT
 }
 
-resource "vault_policy" "minio" {
-  name   = "minio"
+resource "vault_policy" "rustfs" {
+  name   = "rustfs"
   policy = <<EOT
-    path "${vault_kv_secret_v2.minio_secret.path}" {
+    path "${vault_kv_secret_v2.rustfs_secret.path}" {
       capabilities = ["read"]
     }
   EOT

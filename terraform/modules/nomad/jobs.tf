@@ -8,31 +8,31 @@ variable "connect_sidecar" {
   default = {}
 }
 
-# MinIO
+# RustFS
 
-variable "minio" {
-  description = "MinIO object storage job configuration."
+variable "rustfs" {
+  description = "RustFS object storage job configuration."
   type = object({
-    cpu            = optional(number, 256)
-    memory         = optional(number, 1024)
-    api_port       = optional(number, 9000)
-    console_port   = optional(number, 9001)
-    dashboard_port = optional(number, 9002)
-    count          = optional(number, 1)
+    cpu          = optional(number, 256)
+    memory       = optional(number, 256)
+    memory_max   = optional(number, 1024)
+    api_port     = optional(number, 9000)
+    console_port = optional(number, 9001)
+    count        = optional(number, 1)
   })
   default = {}
 }
 
-module "minio" {
-  source = "./jobs/minio"
+module "rustfs" {
+  source = "./jobs/rustfs"
 
-  cpu                = var.minio.cpu
-  memory             = var.minio.memory
-  api_port           = var.minio.api_port
-  console_port       = var.minio.console_port
-  dashboard_port     = var.minio.dashboard_port
-  group_count        = var.minio.count
-  volume_source      = nomad_dynamic_host_volume.minio_data.name
+  cpu                = var.rustfs.cpu
+  memory             = var.rustfs.memory
+  memory_max         = var.rustfs.memory_max
+  api_port           = var.rustfs.api_port
+  console_port       = var.rustfs.console_port
+  group_count        = var.rustfs.count
+  volume_source      = nomad_dynamic_host_volume.rustfs_data.name
   sidecar_cpu        = var.connect_sidecar.cpu
   sidecar_memory     = var.connect_sidecar.memory
   sidecar_memory_max = var.connect_sidecar.memory_max

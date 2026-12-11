@@ -1,8 +1,8 @@
-# read the minio root user credentials from the vault
+# read the rustfs root user credentials from vault
 
-data "vault_kv_secret_v2" "minio_secret" {
+data "vault_kv_secret_v2" "rustfs_secret" {
   mount = "secret"
-  name  = "minio/root-credentials"
+  name  = "rustfs/root-credentials"
 }
 
 # save the bucket credentials into vault
@@ -27,22 +27,7 @@ resource "vault_kv_secret_v2" "share_s3_secret" {
     access_key = minio_iam_user.share.id
     secret_key = minio_iam_user.share.secret
     bucket     = minio_s3_bucket.share.bucket
-    endpoint   = "https://${var.minio_address}"
-  })
-}
-
-resource "vault_kv_secret_v2" "cv_registry_s3_secret" {
-  mount = "secret"
-  name  = "cv-registry/minio-credentials"
-  data_json = jsonencode({
-    access_key       = minio_iam_user.cv_registry.id
-    secret_key       = minio_iam_user.cv_registry.secret
-    endpoint         = "http://127.0.0.1:9000"
-    external_url     = "https://${var.minio_address}"
-    region           = "ru-central"
-    force_path_style = true
-    objects_bucket   = minio_s3_bucket.cv_objects.bucket
-    facts_bucket     = local.cv_facts_bucket
+    endpoint   = "https://${var.rustfs_address}"
   })
 }
 
@@ -58,14 +43,14 @@ resource "vault_kv_secret_v2" "media_upload" {
     access_key = minio_iam_user.media_upload.id
     secret_key = minio_iam_user.media_upload.secret
     bucket     = minio_s3_bucket.media.bucket
-    endpoint   = "https://${var.minio_address}"
+    endpoint   = "https://${var.rustfs_address}"
     region     = "ru-central"
   })
 }
 
-resource "vault_kv_secret_v2" "backup_minio_credentials" {
+resource "vault_kv_secret_v2" "backup_rustfs_credentials" {
   mount = "secret"
-  name  = "backup/minio"
+  name  = "backup/rustfs"
   data_json = jsonencode({
     access_key = minio_iam_user.backup.id
     secret_key = minio_iam_user.backup.secret

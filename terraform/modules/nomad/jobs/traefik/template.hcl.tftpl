@@ -79,14 +79,14 @@ http:
       rule: 'Host(`s3.${primary_domain}`) && (Path(`/media`) || PathPrefix(`/media/`))'
       priority: 100
       entryPoints: [web]
-      service: minio-api@consulcatalog
+      service: rustfs-api@consulcatalog
       observability:
         accessLogs: false
     media:
       rule: 'Host(`media.${primary_domain}`) && (Method(`GET`) || Method(`HEAD`)) && PathRegexp(`^/[A-Za-z0-9][A-Za-z0-9._-]*[.]mp4$`) && Query(`key`, `{{ .Data.data.playback_key }}`)'
       priority: 100
       entryPoints: [web]
-      service: minio-api@consulcatalog
+      service: rustfs-api@consulcatalog
       middlewares: [media-prefix, media-origin, media-response]
       observability:
         accessLogs: false
@@ -94,7 +94,7 @@ http:
       rule: 'Host(`media.${primary_domain}`)'
       priority: 1
       entryPoints: [web]
-      service: minio-api@consulcatalog
+      service: rustfs-api@consulcatalog
       middlewares: [media-denied-path, media-no-origin, media-response]
       observability:
         accessLogs: false
