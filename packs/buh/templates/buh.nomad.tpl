@@ -155,15 +155,18 @@ job [[ var "job_name" . | quote ]] {
             local_service_address = "127.0.0.1"
             local_service_port    = 8080
 
-            # Transparent proxy lets buh dial each discovered node's xray-api
-            # and hysteria-api Connect sidecars directly over mTLS while cluster
-            # control-plane APIs and public HTTPS catalog fetches bypass Envoy.
-            # Nomad permits only one Connect sidecar per group with transparent_proxy,
-            # so Hysteria auth callbacks share this sidecar via Consul L7 intentions
-            # (allowing hysteria-api only POST /internal/hy2/auth/*).
-            transparent_proxy {
-              no_dns                 = true
-              exclude_outbound_ports = [53, 443, 4646, 8200, 8501, 8600]
+            # Select each peer by service identity, not by its shared host IP.
+            # These listeners stay inside the buh allocation's network namespace.
+            upstreams {
+              destination_name   = "xray-api"
+              local_bind_address = "127.0.0.1"
+              local_bind_port    = 18085
+            }
+
+            upstreams {
+              destination_name   = "hysteria-api"
+              local_bind_address = "127.0.0.1"
+              local_bind_port    = 18087
             }
           }
         }

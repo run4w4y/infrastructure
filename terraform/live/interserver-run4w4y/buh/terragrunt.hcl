@@ -78,11 +78,18 @@ inputs = {
   primary_domain       = local.domain
   extra_bundles_json   = get_env("BUH_EXTRA_BUNDLES_JSON")
 
-  # Customize display code/label on the Nomad-discovered edge node.
+  # The buh allocation owns these loopback Connect listeners; they are not
+  # public VPN endpoints or dynamic Nomad host ports.
   node_overrides = {
     host1 = {
       code  = "us"
       label = "US"
+      xray = {
+        api_addr = "http://127.0.0.1:18085"
+      }
+      hysteria = {
+        api_addr = "http://127.0.0.1:18087"
+      }
     }
   }
 

@@ -2,8 +2,16 @@
 
 The `buh` Pack owns the control plane. The `buh` Terragrunt unit owns rule
 sets, bundles, device profiles, and the host1 label and protocol overrides.
-Xray and Hysteria are system jobs. Their Connect API endpoints are discovered
-from Nomad; do not pin allocation ports. Hysteria serves UDP/443 with the
+Xray and Hysteria are system jobs. Nomad still discovers the public VPN
+endpoints. For management, host1 uses two listeners inside the buh allocation:
+`127.0.0.1:18085` → `xray-api` (gRPC), and `127.0.0.1:18087` → `hysteria-api`
+(HTTP). The Connect sidecar authenticates each named destination over mTLS.
+Do not substitute dynamic host ports: both sidecars advertise the same host IP.
+These service-level upstreams assume one edge instance per service in dc1.
+Before adding a second edge, give each node a distinct upstream target so
+reconciliation cannot be load-balanced onto the wrong node.
+
+Hysteria serves UDP/443 with the
 Vault-managed certificate, verifies per-device credentials through the buh
 HTTP callback, and exposes traffic stats through its Connect sidecar. Legacy
 shared-password profiles no longer authenticate. Refresh the buh subscription
