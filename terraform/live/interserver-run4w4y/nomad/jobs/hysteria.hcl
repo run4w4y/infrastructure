@@ -10,6 +10,5 @@ locals {
     health_port = 8443
     hostname    = "sync.${get_env("DOMAIN_NAME")}"
     acme_email  = get_env("ACME_EMAIL", "")
-    count       = 1
   }
 }

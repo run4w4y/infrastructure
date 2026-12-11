@@ -46,6 +46,27 @@ namespace "default" {
 EOT
 }
 
+resource "nomad_acl_policy" "buh_node_discovery" {
+  name = "buh-node-discovery"
+
+  job_acl {
+    namespace = "default"
+    job_id    = "buh"
+    group     = "buh"
+    task      = "buh"
+  }
+
+  rules_hcl = <<EOT
+    node {
+      policy = "read"
+    }
+
+    namespace "default" {
+      capabilities = ["list-jobs", "read-job"]
+    }
+  EOT
+}
+
 resource "nomad_acl_token" "ci_repository" {
   for_each = toset(["infrastructure", "cv"])
 

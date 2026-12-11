@@ -108,6 +108,11 @@ locals {
         description = "Vault root/admin token."
         kind        = "user-placeholder"
       }
+      BUH_EXTRA_BUNDLES_JSON = {
+        value       = "[]"
+        description = "Optional JSON array of private buh_rule_bundle definitions ({slug, name, description?, rules_dsl}) applied by terraform/modules/buh (e.g. work-snx bypasses)."
+        kind        = "user-placeholder"
+      }
       XRAY_REALITY_PRIVATE_KEY = {
         value       = local.placeholder_value
         description = "X25519 private key for Xray VLESS-REALITY inbound (generated via xray x25519)."

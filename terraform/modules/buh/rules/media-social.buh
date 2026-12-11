@@ -1,0 +1,18 @@
+use youtube
+
+@youtube => proxy
+domain:jnn-pa.googleapis.com => proxy
+domain-suffix:discord.com => proxy
+domain-suffix:discord.gg => proxy
+domain-suffix:discordapp.com => proxy
+domain-suffix:discordapp.net => proxy
+domain-suffix:discord.media => proxy
+domain-suffix:instagram.com => proxy
+domain-suffix:cdninstagram.com => proxy
+domain-suffix:x.com => proxy
+domain-suffix:twitter.com => proxy
+domain-suffix:twimg.com => proxy
+domain-suffix:t.co => proxy
+domain-suffix:linkedin.com => proxy
+domain-suffix:spotify.com => proxy
+domain-suffix:scdn.co => proxy

@@ -1,0 +1,12 @@
+domain-suffix:local => direct
+domain-suffix:lan => direct
+domain-suffix:home.arpa => direct
+ip-cidr:127.0.0.0/8,no-resolve => direct
+ip-cidr:10.0.0.0/8,no-resolve => direct
+ip-cidr:100.64.0.0/10,no-resolve => direct
+ip-cidr:169.254.0.0/16,no-resolve => direct
+ip-cidr:172.16.0.0/12,no-resolve => direct
+ip-cidr:192.168.0.0/16,no-resolve => direct
+ip-cidr:::1/128,no-resolve => direct
+ip-cidr:fc00::/7,no-resolve => direct
+ip-cidr:fe80::/10,no-resolve => direct

@@ -32,6 +32,10 @@ resource "consul_acl_policy" "nomad_tasks" {
       policy = "read"
     }
 
+    key_prefix "buh/" {
+      policy = "deny"
+    }
+
     node_prefix "" {
       policy = "read"
     }
@@ -52,7 +56,7 @@ resource "consul_acl_binding_rule" "nomad_tasks" {
   auth_method = consul_acl_auth_method.nomad.name
   bind_type   = "role"
   bind_name   = consul_acl_role.nomad_tasks.name
-  selector    = "\"nomad_service\" not in value"
+  selector    = "\"nomad_service\" not in value and value.nomad_job_id != \"buh\""
 }
 
 # traefik specific permission handling
@@ -119,4 +123,36 @@ resource "consul_acl_binding_rule" "backup_rule" {
   bind_type   = "role"
   bind_name   = consul_acl_role.backup_role.name
   selector    = "\"nomad_service\" not in value and value.nomad_namespace == \"default\" and value.nomad_job_id == \"backup\""
+}
+
+# Dedicated Consul KV ACL for buh; other Nomad tasks are explicitly denied buh/ reads.
+
+resource "consul_acl_policy" "buh_policy" {
+  name  = "buh"
+  rules = <<EOF
+key_prefix "buh/" {
+  policy = "write"
+}
+
+node_prefix "" {
+  policy = "read"
+}
+
+service_prefix "" {
+  policy = "read"
+}
+EOF
+}
+
+resource "consul_acl_role" "buh_role" {
+  name        = "buh"
+  description = "Consul KV read/write ACL role for the Nomad buh job"
+  policies    = [consul_acl_policy.buh_policy.id]
+}
+
+resource "consul_acl_binding_rule" "buh_rule" {
+  auth_method = consul_acl_auth_method.nomad.name
+  bind_type   = "role"
+  bind_name   = consul_acl_role.buh_role.name
+  selector    = "\"nomad_service\" not in value and value.nomad_namespace == \"default\" and value.nomad_job_id == \"buh\""
 }

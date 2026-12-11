@@ -1,0 +1,8 @@
+use geosite-ru
+use geoip-ru
+
+@geosite-ru => direct
+@geoip-ru,no-resolve => direct
+domain-suffix:ru => direct
+domain-suffix:su => direct
+domain-suffix:xn--p1ai => direct

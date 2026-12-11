@@ -20,10 +20,17 @@ IPv6 ULA ranges, and internal `.consul`/`.local`/`.internal` domains to
 
 ## Post-quantum & client compatibility
 
-- **`mldsa65Seed`** is enabled on the server. Native Xray `v26+` clients can
-  set `mldsa65Verify` for post-quantum certificate verification; clients that
-  do not configure `mldsa65Verify` (such as Mihomo) skip the extension and
-  connect normally.
+- **`X25519MLKEM768`** hybrid post-quantum key exchange is used on the REALITY
+  handshake (`client-fingerprint: chrome` and `support-x25519mlkem768: true` in
+  Mihomo).
+- **`mldsa65Seed`** is **disabled by default** (`enable_mldsa65 = false`).
+  REALITY's ML-DSA-65 certificate extension adds 3,309 bytes and requires a
+  camouflage target whose TLS certificate handshake exceeds 3,500 bytes;
+  Cloudflare's compact ECDSA handshake on `www.<domain>` (~2,029 bytes) is too
+  small and causes Xray to abort handshakes with negative padding
+  (`padding: -1633`). Set `enable_mldsa65 = true` only if you switch
+  `target_host` / `server_names` to a target with a >3,500-byte certificate
+  chain (verified via `xray tls ping`).
 - **`minClientVer`** is set to `"1.8.2"` for Mihomo compatibility (Xray
   `v26.7.11+` otherwise defaults to `"26.3.27"`). Configure Mihomo with
   `client-fingerprint: chrome` and `support-x25519mlkem768: true`.
@@ -106,12 +113,19 @@ proxies:
       enabled: false
 ```
 
+> **Direct-interface DNS caveat:** If your Mihomo profile binds proxies directly
+> to a physical interface (`interface-name`) and configures plain UDP public DNS
+> (`1.1.1.1` / `1.0.0.1`) without a `proxy-server-nameserver` reachable over
+> that ISP interface, set `server` to the VPS literal IPv4 address, keep
+> `servername: www.<domain>` for REALITY SNI, and add `<vps-ip>/32` to
+> `tun.route-exclude-address` when TUN mode is enabled.
+
 ### Native Xray v26+ client
 
-Native Xray `v26+` clients can additionally pin `mldsa65Verify` in
-`realitySettings` (`terragrunt output -raw xray_reality_mldsa65_verify`) with
-`fingerprint: "chrome"`, `serverName: "www.<domain>"`, and
-`flow: "xtls-rprx-vision"`.
+Native Xray `v26+` clients connect with `fingerprint: "chrome"`,
+`serverName: "www.<domain>"`, and `flow: "xtls-rprx-vision"`. Only pin
+`mldsa65Verify` (`terragrunt output -raw xray_reality_mldsa65_verify`) when
+`enable_mldsa65 = true` is configured with a >3,500-byte camouflage target.
 
 ## Rollback
 

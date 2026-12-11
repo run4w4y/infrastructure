@@ -1,0 +1,54 @@
+# buh rollout and state handoff
+
+The `buh` Pack owns the control plane. The `buh` Terragrunt unit owns rule
+sets, bundles, device profiles, and the host1 label and protocol overrides.
+Xray is a system job. Its Connect API endpoint is discovered from Nomad; do
+not pin an allocation port. Hysteria remains on its legacy job, disabled in
+these profiles. Do not apply a Nomad plan that changes Hysteria as part of
+state reconciliation.
+
+## Release checks
+
+App CI publishes a full commit tag to GHCR and dispatches `deploy-buh.yml`
+with the manifest digest. Check the workflow conclusion, the Nomad deployment
+health, and the job image digest; registry publication alone is not deployment.
+From the operator API verify `host1:xray` is healthy with four synced users.
+Refresh the original subscription on a device: its Mihomo profile should end
+in `MATCH,PERSONAL` after the specific rules and include the hybrid REALITY
+option on XRAY-US. Do not log subscription bodies or URLs.
+
+## HCP recovery checklist
+
+- Freeze changes while migrating. Securely back up the gitignored local state
+  and backup from `terraform/live/interserver-run4w4y/buh` (not its cache).
+  These contain secrets. Retain an encrypted, access-controlled copy until the
+  remote workspace and a clean plan are verified.
+- For existing units, reconnect to their **existing** HCP state and check its
+  lineage and resource inventory before planning. Never initialize an empty
+  replacement. Start by comparing live objects with state; import only objects
+  absent from state, and reconcile existing tracked objects in place.
+- Vault: inventory `transit`, `transit/keys/buh-devices`, `buh-userpass` and
+  its admin user, `secret/buh/config`, the workload policy and the
+  `hysteria-acme` policy/JWT role. Preserve all live password, signing key,
+  API token, obfuscation and auth values (including `secret/hysteria/runtime`).
+  Adopt the corresponding `random_*` resources using provider-specific import
+  formats in a protected operator session. Check Transit deletion protection
+  directly. Never replace the Transit key; existing ciphertext depends on it.
+  Keep `secret/operator/buh-bootstrap` until admin recovery is verified.
+  The ACME job owns the live TLS payload; do not replace it with empty data.
+- Consul: compare/import the `buh`, `xray-api`, and `hysteria-api` service
+  defaults and intentions, the dedicated `buh` KV ACL policy/role/binding,
+  and the changes to the generic Nomad task policy/binding. Preserve the
+  existing Consul KV device records.
+- Nomad: compare/adopt the `buh-node-discovery` job ACL, Traefik edge route,
+  Xray system job and separate periodic `hysteria-acme` job. The `buh` job is
+  Pack-managed, not a Terraform job. Review all replacement actions before any
+  apply, especially a service-to-system change to the live Hysteria job.
+- For the **new buh unit only**, create/select `interserver-run4w4y-buh` in
+  the intended organization/project and set workspace execution to Local so
+  the Nix filesystem provider mirror is available. Remove the documented
+  temporary backend/include overrides. Migrate the populated local state into
+  the empty destination (not vice versa) using the backend migration supported
+  by the installed Terraform version. Verify all resource addresses are present,
+  check sensitive outputs privately, and require a zero-drift plan before
+  retiring the local backup. Never commit a state, plan or credentials.

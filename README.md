@@ -37,6 +37,7 @@ each service's native ACL token.
 | `minio` | Buckets, IAM users, and bucket policies |
 | `postgres` | Databases, roles, and grants |
 | `nats` | Optional NATS client credentials and server authorization record |
+| `buh` | VPN control-plane rule sets, routing bundles, node overrides, and devices via `terraform-provider-buh` |
 
 Per-job Nomad configurations for the live environment are split into
 `terraform/live/interserver-run4w4y/nomad/jobs/*.hcl` and merged automatically by
@@ -70,7 +71,7 @@ Key playbooks:
 - [Xray VLESS-REALITY](docs/xray.md) — TCP/443 VPN endpoint sharing port 443 with Hysteria 2.
 - [Durable media](docs/media.md) — token-gated MP4 playback via MinIO and Traefik.
 - [Cluster backups](docs/backup.md) — periodic encrypted `rustic` + `rclone` off-site backups deployed via Nomad Pack.
-- CI-built workloads (`ente-web`, `paseo-relay`, `backup`) live under `packs/` with per-environment sizing in `pack_vars/interserver-run4w4y/` and are built, digest-pinned, and deployed via `nomad-pack` through `.github/workflows/deploy-nomad-pack.yml` and [`cf-access-shim`](https://github.com/run4w4y/cf-access-shim).
+- CI-built workloads (`ente-web`, `paseo-relay`, `backup`, `buh`) live under `packs/` with per-environment sizing in `pack_vars/interserver-run4w4y/` and are digest-pinned and deployed via `nomad-pack` through `.github/workflows/deploy-nomad-pack.yml` and [`cf-access-shim`](https://github.com/run4w4y/cf-access-shim). `buh` is built in [`run4w4y/buh`](https://github.com/run4w4y/buh), which triggers `.github/workflows/deploy-buh.yml` on successful `main` builds.
 - Optional workloads (`nats`, `chromium`) are kept configured with `count = 0` in `nomad/jobs/` so they can be enabled when needed.
 
 ## CI deployments

@@ -15,6 +15,8 @@ locals {
     target_port    = 443
     server_names   = ["www.${local.domain}"]
     min_client_ver = "1.8.2"
-    count          = 1
+    # Disabled because Cloudflare's compact ECDSA handshake (~2,029 bytes)
+    # cannot fit REALITY's 3,309-byte ML-DSA-65 signature (needs >3,500 bytes).
+    enable_mldsa65 = false
   }
 }

@@ -1,17 +1,22 @@
 job "xray" {
   datacenters = ["dc1"]
-  type        = "service"
+  type        = "system"
+
+  meta {
+    buh_protocol        = "xray"
+    buh_port            = "${port}"
+    buh_sni             = "${primary_sni}"
+    buh_fingerprint     = "chrome"
+    buh_inbound_tag     = "vless-reality"
+    buh_connect_service = "xray-api"
+  }
 
   group "xray" {
-    count = ${count}
-
+    # Bridge network hosts the Consul Connect Envoy sidecar for xray-api while
+    # the xray container runs with host networking to bind native TCP/443
+    # alongside Hysteria 2 on UDP/443 without bridge port collisions.
     network {
-      mode = "host"
-
-      port "vless" {
-        static           = ${port}
-        ignore_collision = true
-      }
+      mode = "bridge"
     }
 
     task "xray" {
@@ -36,6 +41,13 @@ job "xray" {
     "loglevel": "error",
     "dnsLog": false
   },
+  "api": {
+    "tag": "api",
+    "listen": "172.26.64.1:${api_port}",
+    "services": [
+      "HandlerService"
+    ]
+  },
   "dns": {
     "servers": [
       "1.1.1.1",
@@ -50,7 +62,7 @@ job "xray" {
       "port": ${port},
       "protocol": "vless",
       "settings": {
-        "clients": {{ .Data.data.clients | toJSON }},
+        "clients": [],
         "decryption": "none"
       },
       "streamSettings": {
@@ -62,7 +74,9 @@ job "xray" {
           "xver": 0,
           "serverNames": ${server_names},
           "privateKey": {{ .Data.data.private_key | toJSON }},
+%{ if enable_mldsa65 ~}
           "mldsa65Seed": {{ .Data.data.mldsa65_seed | toJSON }},
+%{ endif ~}
           "shortIds": {{ .Data.data.short_ids | toJSON }},
           "maxTimeDiff": 60000,
           "minClientVer": ${min_client_ver}
@@ -162,11 +176,11 @@ EOH
     }
 
     service {
-      name    = "xray"
-      task    = "xray"
-      address = "127.0.0.1"
-      port    = "vless"
-      tags    = ["traefik.enable=false"]
+      name         = "xray"
+      task         = "xray"
+      address      = "127.0.0.1"
+      port         = "${port}"
+      tags         = ["traefik.enable=false"]
 
       check {
         name     = "xray-tcp"
@@ -181,13 +195,37 @@ EOH
       }
     }
 
+    # Consul Connect mTLS sidecar exposing this node's HandlerService gRPC API
+    # exclusively to buh (enforced via Consul intentions + DialedDirectly).
+    service {
+      name = "xray-api"
+      port = "${api_port}"
+      tags = ["traefik.enable=false"]
+
+      connect {
+        sidecar_service {
+          proxy {
+            local_service_address = "172.26.64.1"
+            local_service_port    = ${api_port}
+          }
+        }
+
+        sidecar_task {
+          resources {
+            cpu        = ${sidecar_cpu}
+            memory     = ${sidecar_memory}
+            memory_max = ${sidecar_memory_max}
+          }
+        }
+      }
+    }
+
     update {
       health_check     = "checks"
       max_parallel     = 1
       min_healthy_time = "10s"
       healthy_deadline = "3m"
       auto_revert      = true
-      canary           = 0
     }
   }
 }

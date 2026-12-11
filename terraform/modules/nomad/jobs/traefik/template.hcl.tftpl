@@ -125,6 +125,25 @@ http:
 EOH
       }
 
+      # Route edge.${primary_domain} to buh with access logs disabled so
+      # per-device subscription tokens in /p/<token> never appear in Traefik logs.
+      template {
+        destination = "local/dynamic/edge.yml"
+        perms       = "0444"
+        change_mode = "noop"
+        data = <<EOH
+http:
+  routers:
+    edge:
+      rule: 'Host(`edge.${primary_domain}`) && !PathPrefix(`/internal/`) && !Path(`/health`) && !Path(`/ready`)'
+      priority: 100
+      entryPoints: [web]
+      service: buh@consulcatalog
+      observability:
+        accessLogs: false
+EOH
+      }
+
       config {
         image = "docker.io/library/traefik@sha256:0f6150202bc1fed72a7bd2107460eaa510e5b8a905f3fdb5b84f2c8619c33368" # 3.7.15
         volumes = [

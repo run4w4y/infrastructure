@@ -1,25 +1,24 @@
 job "hysteria" {
   datacenters = ["dc1"]
-  type        = "service"
+  type        = "system"
+
+  meta {
+    buh_protocol        = "hysteria"
+    buh_port            = "${port}"
+    buh_sni             = "${hostname_raw}"
+    buh_connect_service = "hysteria-api"
+  }
 
   group "hysteria" {
-    count = ${count}
-
-    volume "hysteria-acme" {
-      type   = "host"
-      source = "${volume_source}"
-    }
-
+    # Bridge network hosts the Consul Connect Envoy sidecar (hysteria-api inbound
+    # + buh-hy2-auth outbound) while the hysteria container runs with host
+    # networking to bind native UDP/443 alongside Xray on TCP/443.
     network {
-      mode = "host"
+      mode = "bridge"
 
-      port "hysteria" {
-        static           = ${port}
-        ignore_collision = true
-      }
-
-      port "health" {
-        static = ${health_port}
+      port "hy2_auth" {
+        static = ${internal_auth_port}
+        to     = ${internal_auth_port}
       }
     }
 
@@ -29,10 +28,26 @@ job "hysteria" {
 
       vault {}
 
-      volume_mount {
-        volume      = "hysteria-acme"
-        destination = "/var/lib/hysteria/acme"
-        read_only   = false
+      template {
+        destination = "secrets/tls.crt"
+        change_mode = "restart"
+        perms       = "0400"
+        uid         = 65534
+        gid         = 65534
+        data        = <<EOH
+{{ with secret "secret/data/hysteria/tls" }}{{ .Data.data.cert_pem }}{{ end }}
+EOH
+      }
+
+      template {
+        destination = "secrets/tls.key"
+        change_mode = "restart"
+        perms       = "0400"
+        uid         = 65534
+        gid         = 65534
+        data        = <<EOH
+{{ with secret "secret/data/hysteria/tls" }}{{ .Data.data.key_pem }}{{ end }}
+EOH
       }
 
       template {
@@ -45,24 +60,22 @@ job "hysteria" {
         data = <<EOH
 listen: :${port}
 
-acme:
-  domains:
-    - ${hostname}
-  email: ${acme_email}
-  ca: letsencrypt
-  dir: /var/lib/hysteria/acme
-  type: dns
-  dns:
-    name: cloudflare
-    config:
-{{ with secret "secret/data/hysteria/acme" }}
-      cloudflare_api_token: {{ .Data.data.cloudflare_api_token | toJSON }}
-{{ end }}
+tls:
+  cert: /secrets/tls.crt
+  key: /secrets/tls.key
 
 auth:
-  type: password
+  type: http
 {{ with secret "secret/data/hysteria/runtime" }}
-  password: {{ .Data.data.password | toJSON }}
+  http:
+    url: http://172.26.64.1:${internal_auth_port}/internal/hy2/auth/{{ .Data.data.auth_secret }}
+    insecure: false
+{{ end }}
+
+trafficStats:
+  listen: 172.26.64.1:${traffic_stats_port}
+{{ with secret "secret/data/hysteria/runtime" }}
+  secret: {{ .Data.data.traffic_stats_secret | toJSON }}
 {{ end }}
 
 obfs:
@@ -160,11 +173,11 @@ EOH
     }
 
     service {
-      name    = "hysteria"
-      task    = "hysteria"
-      address = "127.0.0.1"
-      port    = "health"
-      tags    = ["traefik.enable=false"]
+      name         = "hysteria"
+      task         = "hysteria"
+      address      = "127.0.0.1"
+      port         = "${health_port}"
+      tags         = ["traefik.enable=false"]
 
       check {
         name            = "hysteria-https"
@@ -182,13 +195,44 @@ EOH
       }
     }
 
+    # Consul Connect mTLS sidecar exposing this node's Traffic Stats API to buh
+    # and tunneling Hysteria HTTP auth callbacks to buh across nodes (restricted
+    # by Consul L7 intentions to POST /internal/hy2/auth/*).
+    service {
+      name = "hysteria-api"
+      port = "${traffic_stats_port}"
+      tags = ["traefik.enable=false"]
+
+      connect {
+        sidecar_service {
+          proxy {
+            local_service_address = "172.26.64.1"
+            local_service_port    = ${traffic_stats_port}
+
+            upstreams {
+              destination_name   = "buh"
+              local_bind_address = "0.0.0.0"
+              local_bind_port    = ${internal_auth_port}
+            }
+          }
+        }
+
+        sidecar_task {
+          resources {
+            cpu        = ${sidecar_cpu}
+            memory     = ${sidecar_memory}
+            memory_max = ${sidecar_memory_max}
+          }
+        }
+      }
+    }
+
     update {
-      health_check       = "checks"
-      max_parallel       = 1
-      min_healthy_time   = "10s"
-      healthy_deadline   = "3m"
-      auto_revert        = true
-      canary             = 0
+      health_check     = "checks"
+      max_parallel     = 1
+      min_healthy_time = "10s"
+      healthy_deadline = "3m"
+      auto_revert      = true
     }
   }
 }

@@ -136,12 +136,32 @@ resource "random_password" "hysteria_obfs_password" {
   }
 }
 
+resource "random_password" "hysteria_auth_secret" {
+  length  = 48
+  special = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "random_password" "hysteria_traffic_stats_secret" {
+  length  = 48
+  special = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "vault_kv_secret_v2" "hysteria_runtime" {
   mount = vault_mount.kvv2.path
   name  = "hysteria/runtime"
   data_json = jsonencode({
-    password      = random_password.hysteria_client_password.result
-    obfs_password = random_password.hysteria_obfs_password.result
+    password             = random_password.hysteria_client_password.result
+    obfs_password        = random_password.hysteria_obfs_password.result
+    auth_secret          = random_password.hysteria_auth_secret.result
+    traffic_stats_secret = random_password.hysteria_traffic_stats_secret.result
   })
 
   lifecycle {
@@ -302,4 +322,104 @@ resource "vault_kv_secret_v2" "media_access" {
     playback_key = random_password.media_playback_key.result
     origin_key   = random_password.media_origin_key.result
   })
+}
+
+# buh control-plane secrets, Transit encryption key, and Userpass admin auth.
+# Per-device credentials are encrypted by Vault Transit (buh never holds encryption keys)
+# and admin console logins are verified directly against Vault's buh-userpass backend.
+
+resource "vault_mount" "transit" {
+  path        = "transit"
+  type        = "transit"
+  description = "Transit encryption-as-a-service for workload envelopes"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "vault_transit_secret_backend_key" "buh_devices" {
+  backend          = vault_mount.transit.path
+  name             = "buh-devices"
+  type             = "aes256-gcm96"
+  deletion_allowed = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "vault_auth_backend" "buh_userpass" {
+  type        = "userpass"
+  path        = "buh-userpass"
+  description = "Administrator authentication for the buh management console"
+}
+
+resource "random_password" "buh_admin_password" {
+  length  = 32
+  special = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "vault_generic_endpoint" "buh_admin_user" {
+  depends_on           = [vault_auth_backend.buh_userpass]
+  path                 = "auth/${vault_auth_backend.buh_userpass.path}/users/admin"
+  ignore_absent_fields = true
+
+  data_json = jsonencode({
+    password       = random_password.buh_admin_password.result
+    token_policies = ["default"]
+    token_ttl      = 60
+    token_max_ttl  = 120
+  })
+}
+
+resource "random_id" "buh_session_signing_key" {
+  byte_length = 32
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "random_password" "buh_api_token" {
+  length  = 48
+  special = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "vault_kv_secret_v2" "buh_config" {
+  mount = vault_mount.kvv2.path
+  name  = "buh/config"
+  data_json = jsonencode({
+    session_signing_key      = random_id.buh_session_signing_key.b64_std
+    api_token                = random_password.buh_api_token.result
+    hy2_auth_secret          = random_password.hysteria_auth_secret.result
+    hy2_traffic_stats_secret = random_password.hysteria_traffic_stats_secret.result
+    xray_public_key          = var.xray_reality_public_key
+    xray_short_id            = random_id.xray_short_id.hex
+    hysteria_obfs_password   = random_password.hysteria_obfs_password.result
+  })
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+output "buh_admin_password" {
+  description = "Initial administrator password for the buh management console (/console, Vault userpass backend)."
+  value       = random_password.buh_admin_password.result
+  sensitive   = true
+}
+
+output "buh_api_token" {
+  description = "Bearer token for the buh /api/v1 management API (also consumed automatically from Vault by terraform/modules/buh)."
+  value       = random_password.buh_api_token.result
+  sensitive   = true
 }

@@ -1,0 +1,98 @@
+name: Deploy buh
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "packs/buh/**"
+      - "pack_vars/interserver-run4w4y/buh.hcl"
+      - ".github/workflows/deploy-buh.yml"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Image tag from ghcr.io/run4w4y/buh to deploy (digest-pinned automatically)
+        type: string
+        required: false
+        default: "latest"
+      expected_digest:
+        description: Optional sha256:... manifest digest to assert matches the resolved tag
+        type: string
+        required: false
+        default: ""
+
+concurrency:
+  group: deploy-buh
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/buh
+
+jobs:
+  resolve-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+
+    outputs:
+      docker_image_tag: ${{ steps.image.outputs.tag }}
+      source_revision: ${{ steps.image.outputs.revision }}
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve digest-pinned image tag
+        id: image
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+          EXPECTED_DIGEST: ${{ inputs.expected_digest || '' }}
+        run: |
+          set -euo pipefail
+          ref="${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+          digest="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Failed to resolve manifest digest for ${ref}: ${digest}" >&2
+            exit 1
+          fi
+          if [[ -n "$EXPECTED_DIGEST" && "$digest" != "$EXPECTED_DIGEST" ]]; then
+            echo "Resolved digest ${digest} for ${ref} does not match expected ${EXPECTED_DIGEST}" >&2
+            exit 1
+          fi
+          rev="$(docker buildx imagetools inspect "$ref" --format '{{index .Image.Config.Labels "org.opencontainers.image.revision"}}' 2>/dev/null || true)"
+          if [[ -z "$rev" || "$rev" == "<no value>" ]]; then
+            rev="${IMAGE_TAG}"
+          fi
+          tag="${IMAGE_TAG}@${digest}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "revision=${rev}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### buh image resolved"
+            echo ""
+            echo '```text'
+            echo "${REGISTRY}/${IMAGE_NAME}:${tag}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: resolve-image
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-nomad-pack.yml
+    with:
+      pack: packs/buh
+      var-file: pack_vars/interserver-run4w4y/buh.hcl
+      docker-image-name: ${{ github.repository_owner }}/buh
+      docker-image-tag: ${{ needs.resolve-image.outputs.docker_image_tag }}
+      include-primary-domain: true
+      extra-args: --var source_revision=${{ needs.resolve-image.outputs.source_revision }}
+    secrets: inherit

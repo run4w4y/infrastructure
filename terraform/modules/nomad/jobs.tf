@@ -194,42 +194,53 @@ module "chromium" {
 # Hysteria 2
 
 variable "hysteria" {
-  description = "Hysteria 2 VPN job configuration."
+  description = "Hysteria 2 VPN system job configuration."
   type = object({
-    enabled     = optional(bool, false)
-    image       = optional(string, "tobyxdd/hysteria:v2.12.2@sha256:9725222899831fd80ca802c4f6984b5f6ad96672248a25dd7d8f781f5029f87c")
-    cpu         = optional(number, 200)
-    memory      = optional(number, 256)
-    memory_max  = optional(number, 512)
-    port        = optional(number, 443)
-    health_port = optional(number, 8443)
-    hostname    = optional(string, "sync.example.com")
-    acme_email  = optional(string, "")
-    count       = optional(number, 1)
+    enabled            = optional(bool, false)
+    image              = optional(string, "tobyxdd/hysteria:v2.12.2@sha256:9725222899831fd80ca802c4f6984b5f6ad96672248a25dd7d8f781f5029f87c")
+    cpu                = optional(number, 200)
+    memory             = optional(number, 256)
+    memory_max         = optional(number, 512)
+    port               = optional(number, 443)
+    health_port        = optional(number, 8443)
+    traffic_stats_port = optional(number, 28087)
+    internal_auth_port = optional(number, 28086)
+    hostname           = optional(string, "sync.example.com")
+    acme_email         = optional(string, "")
   })
   default = {}
+}
+
+module "hysteria_acme" {
+  count  = var.hysteria.enabled && trimspace(var.hysteria.acme_email) != "" ? 1 : 0
+  source = "./jobs/hysteria-acme"
+
+  hostname   = var.hysteria.hostname
+  acme_email = var.hysteria.acme_email
 }
 
 module "hysteria" {
   count  = var.hysteria.enabled ? 1 : 0
   source = "./jobs/hysteria"
 
-  image         = var.hysteria.image
-  cpu           = var.hysteria.cpu
-  memory        = var.hysteria.memory
-  memory_max    = var.hysteria.memory_max
-  port          = var.hysteria.port
-  health_port   = var.hysteria.health_port
-  hostname      = var.hysteria.hostname
-  acme_email    = var.hysteria.acme_email
-  group_count   = var.hysteria.count
-  volume_source = nomad_dynamic_host_volume.hysteria_acme.name
+  image              = var.hysteria.image
+  cpu                = var.hysteria.cpu
+  memory             = var.hysteria.memory
+  memory_max         = var.hysteria.memory_max
+  port               = var.hysteria.port
+  health_port        = var.hysteria.health_port
+  traffic_stats_port = var.hysteria.traffic_stats_port
+  internal_auth_port = var.hysteria.internal_auth_port
+  hostname           = var.hysteria.hostname
+  sidecar_cpu        = var.connect_sidecar.cpu
+  sidecar_memory     = var.connect_sidecar.memory
+  sidecar_memory_max = var.connect_sidecar.memory_max
 }
 
 # Xray VLESS-REALITY
 
 variable "xray" {
-  description = "Xray VLESS-REALITY VPN job configuration."
+  description = "Xray VLESS-REALITY VPN system job configuration."
   type = object({
     enabled        = optional(bool, false)
     image          = optional(string, "ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab")
@@ -237,11 +248,12 @@ variable "xray" {
     memory         = optional(number, 256)
     memory_max     = optional(number, 512)
     port           = optional(number, 443)
+    api_port       = optional(number, 28085)
     target_host    = optional(string, "www.example.com")
     target_port    = optional(number, 443)
     server_names   = optional(list(string), ["www.example.com"])
     min_client_ver = optional(string, "1.8.2")
-    count          = optional(number, 1)
+    enable_mldsa65 = optional(bool, false)
   })
   default = {}
 }
@@ -250,16 +262,20 @@ module "xray" {
   count  = var.xray.enabled ? 1 : 0
   source = "./jobs/xray"
 
-  image          = var.xray.image
-  cpu            = var.xray.cpu
-  memory         = var.xray.memory
-  memory_max     = var.xray.memory_max
-  port           = var.xray.port
-  target_host    = var.xray.target_host
-  target_port    = var.xray.target_port
-  server_names   = var.xray.server_names
-  min_client_ver = var.xray.min_client_ver
-  group_count    = var.xray.count
+  image              = var.xray.image
+  cpu                = var.xray.cpu
+  memory             = var.xray.memory
+  memory_max         = var.xray.memory_max
+  port               = var.xray.port
+  api_port           = var.xray.api_port
+  target_host        = var.xray.target_host
+  target_port        = var.xray.target_port
+  server_names       = var.xray.server_names
+  min_client_ver     = var.xray.min_client_ver
+  enable_mldsa65     = var.xray.enable_mldsa65
+  sidecar_cpu        = var.connect_sidecar.cpu
+  sidecar_memory     = var.connect_sidecar.memory
+  sidecar_memory_max = var.connect_sidecar.memory_max
 }
 
 # Ente Museum

@@ -1,0 +1,121 @@
+job "hysteria-acme" {
+  datacenters = ["dc1"]
+  type        = "batch"
+
+  periodic {
+    crons            = ["${cron}"]
+    prohibit_overlap = true
+    time_zone        = "UTC"
+  }
+
+  group "acme" {
+    count = 1
+
+    network {
+      mode = "bridge"
+
+      dns {
+        servers = ["172.26.64.1", "8.8.8.8"]
+      }
+    }
+
+    restart {
+      attempts = 2
+      interval = "15m"
+      delay    = "30s"
+      mode     = "fail"
+    }
+
+    task "renew" {
+      driver = "docker"
+
+      vault {
+        role = "hysteria-acme"
+      }
+
+      template {
+        destination = "secrets/acme.env"
+        env         = true
+        perms       = "0400"
+        data        = <<EOH
+{{ with secret "secret/data/hysteria/acme" }}
+CF_DNS_API_TOKEN={{ .Data.data.cloudflare_api_token | toJSON }}
+{{ end }}
+EOH
+      }
+
+      template {
+        destination = "local/renew.sh"
+        perms       = "0755"
+        data        = <<EOH
+#!/bin/sh
+set -eu
+
+DOMAIN="${hostname}"
+EMAIL="${acme_email}"
+RENEW_SECS="${renew_before_secs}"
+VAULT_URL="https://vault.service.consul:8200/v1/secret/data/hysteria/tls"
+VAULT_CA="/local/cluster-ca.pem"
+VAULT_TOKEN="$(cat /secrets/vault_token)"
+
+apk add --no-cache lego curl jq openssl >/dev/null
+
+# Check whether an existing certificate in Vault still has sufficient lifetime.
+EXISTING_CERT="$(
+  curl -fsS --cacert "$VAULT_CA" -H "X-Vault-Token: $VAULT_TOKEN" "$VAULT_URL" 2>/dev/null \
+    | jq -r '.data.data.cert_pem // empty' || true
+)"
+
+if [ -n "$EXISTING_CERT" ]; then
+  printf '%s\n' "$EXISTING_CERT" > /tmp/current.crt
+  if openssl x509 -in /tmp/current.crt -noout -checkend "$RENEW_SECS" >/dev/null 2>&1; then
+    echo "Existing Hysteria TLS certificate in Vault is valid for more than $RENEW_SECS seconds; skipping renewal."
+    exit 0
+  fi
+fi
+
+lego \
+  --accept-tos \
+  --email "$EMAIL" \
+  --dns cloudflare \
+  --dns.resolvers 1.1.1.1:53 \
+  --domains "$DOMAIN" \
+  --path /tmp/lego \
+  run
+
+CERT_FILE="/tmp/lego/certificates/$DOMAIN.crt"
+KEY_FILE="/tmp/lego/certificates/$DOMAIN.key"
+
+PAYLOAD="$(jq -n --rawfile cert "$CERT_FILE" --rawfile key "$KEY_FILE" '{ data: { cert_pem: $cert, key_pem: $key } }')"
+
+curl -fsS \
+  --cacert "$VAULT_CA" \
+  -H "X-Vault-Token: $VAULT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -X POST \
+  --data "$PAYLOAD" \
+  "$VAULT_URL" >/dev/null
+
+echo "Published renewed Hysteria TLS certificate for $DOMAIN to Vault KV secret/data/hysteria/tls."
+EOH
+      }
+
+      config {
+        image   = "${image}"
+        command = "/bin/sh"
+        args    = ["/local/renew.sh"]
+        init    = true
+
+        volumes = [
+          "/usr/local/share/ca-certificates/cluster-control.crt:/local/cluster-ca.pem:ro",
+        ]
+      }
+
+      resources {
+        cpu        = 100
+        memory     = 128
+        memory_max = 256
+      }
+    }
+  }
+}

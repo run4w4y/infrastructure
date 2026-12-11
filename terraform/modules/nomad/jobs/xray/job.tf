@@ -87,21 +87,53 @@ variable "min_client_ver" {
   }
 }
 
-variable "group_count" {
-  description = "Number of Xray allocations. The live single-node deployment uses one."
+variable "enable_mldsa65" {
+  description = "Enable ML-DSA-65 post-quantum certificate signing in REALITY. Requires a camouflage target whose TLS certificate handshake exceeds 3,500 bytes (Cloudflare ECDSA certs are too small)."
+  type        = bool
+  default     = false
+}
+
+variable "api_port" {
+  description = "Internal Nomad bridge TCP port bound by Xray's HandlerService gRPC API (exposed via Consul Connect xray-api)."
+  type        = number
+  default     = 28085
+
+  validation {
+    condition     = var.api_port == floor(var.api_port) && var.api_port >= 20000 && var.api_port <= 32000
+    error_message = "api_port must be an integer inside the firewalled internal port range 20000..32000."
+  }
+}
+
+variable "sidecar_cpu" {
+  description = "Envoy sidecar CPU reservation in MHz."
+  type        = number
+}
+
+variable "sidecar_memory" {
+  description = "Envoy sidecar soft memory reservation in MiB."
+  type        = number
+}
+
+variable "sidecar_memory_max" {
+  description = "Envoy sidecar hard memory limit in MiB."
   type        = number
 }
 
 resource "nomad_job" "xray_job" {
   jobspec = templatefile("${path.module}/template.hcl.tftpl", {
-    image          = var.image
-    cpu            = var.cpu
-    memory         = var.memory
-    memory_max     = var.memory_max
-    port           = var.port
-    target         = jsonencode("${var.target_host}:${var.target_port}")
-    server_names   = jsonencode(var.server_names)
-    min_client_ver = jsonencode(var.min_client_ver)
-    count          = var.group_count
+    image              = var.image
+    cpu                = var.cpu
+    memory             = var.memory
+    memory_max         = var.memory_max
+    port               = var.port
+    api_port           = var.api_port
+    target             = jsonencode("${var.target_host}:${var.target_port}")
+    primary_sni        = var.server_names[0]
+    server_names       = jsonencode(var.server_names)
+    min_client_ver     = jsonencode(var.min_client_ver)
+    enable_mldsa65     = var.enable_mldsa65
+    sidecar_cpu        = var.sidecar_cpu
+    sidecar_memory     = var.sidecar_memory
+    sidecar_memory_max = var.sidecar_memory_max
   })
 }
