@@ -60,15 +60,10 @@ inputs = {
   extra_bundles_json   = get_env("BUH_EXTRA_BUNDLES_JSON", "[]")
 
   # Customize display code/label on the Nomad-discovered edge node.
-  # Hysteria stays disabled in rendered profiles until the hysteria Nomad job
-  # cuts over to buh HTTP auth.
   node_overrides = {
     host1 = {
       code  = "us"
       label = "US"
-      hysteria = {
-        enabled = false
-      }
     }
   }
 

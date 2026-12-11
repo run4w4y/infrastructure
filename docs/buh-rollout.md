@@ -2,17 +2,21 @@
 
 The `buh` Pack owns the control plane. The `buh` Terragrunt unit owns rule
 sets, bundles, device profiles, and the host1 label and protocol overrides.
-Xray is a system job. Its Connect API endpoint is discovered from Nomad; do
-not pin an allocation port. Hysteria remains on its legacy job, disabled in
-these profiles. Do not apply a Nomad plan that changes Hysteria as part of
-state reconciliation.
+Xray and Hysteria are system jobs. Their Connect API endpoints are discovered
+from Nomad; do not pin allocation ports. Hysteria serves UDP/443 with the
+Vault-managed certificate, verifies per-device credentials through the buh
+HTTP callback, and exposes traffic stats through its Connect sidecar. Legacy
+shared-password profiles no longer authenticate. Refresh the buh subscription
+and select `HY2-US` explicitly when testing (Xray remains available).
 
 ## Release checks
 
 App CI publishes a full commit tag to GHCR and dispatches `deploy-buh.yml`
 with the manifest digest. Check the workflow conclusion, the Nomad deployment
 health, and the job image digest; registry publication alone is not deployment.
-From the operator API verify `host1:xray` is healthy with four synced users.
+From the operator API verify `host1:xray` is healthy with four synced users
+and `host1:hysteria2` is healthy. The Hysteria count is **online** sessions,
+not enrolled devices; zero is normal when no HY2 clients are connected.
 Refresh the original subscription on a device: its Mihomo profile should end
 in `MATCH,PERSONAL` after the specific rules and include the hybrid REALITY
 option on XRAY-US. Do not log subscription bodies or URLs.
@@ -41,9 +45,9 @@ option on XRAY-US. Do not log subscription bodies or URLs.
   and the changes to the generic Nomad task policy/binding. Preserve the
   existing Consul KV device records.
 - Nomad: compare/adopt the `buh-node-discovery` job ACL, Traefik edge route,
-  Xray system job and separate periodic `hysteria-acme` job. The `buh` job is
-  Pack-managed, not a Terraform job. Review all replacement actions before any
-  apply, especially a service-to-system change to the live Hysteria job.
+  Xray and Hysteria system jobs, and the separate periodic `hysteria-acme`
+  job. The `buh` job is Pack-managed, not a Terraform job. Both system jobs
+  already exist; unexpected replacements during adoption are a stop condition.
 - For the **new buh unit only**, create/select `interserver-run4w4y-buh` in
   the intended organization/project and set workspace execution to Local so
   the Nix filesystem provider mirror is available. Remove the documented
